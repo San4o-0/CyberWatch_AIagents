@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -13,15 +14,17 @@ class ChatRequest(BaseModel):
 class Finding(BaseModel):
     signal_id: str
     text: str
+    quote: str | None = None
+    source: str | None = None
 
 
 class Report(BaseModel):
     risk_level: RiskLevel
     summary: str
-    findings: list[Finding] = []
-    recommendations: list[str] = []
+    findings: list[Finding] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
     limitations: str
-    sources: list[str] = []
+    sources: list[str] = Field(default_factory=list)
 
 
 class PendingActionOut(BaseModel):
@@ -29,12 +32,16 @@ class PendingActionOut(BaseModel):
     tool: str
     target_display: str
     explanation: str
+    expires_at: datetime | None = None
 
 
 class ChatResponse(BaseModel):
     run_id: uuid.UUID
+    conversation_id: uuid.UUID
     status: RunStatus
     reply: str
     report: Report | None = None
-    pending_actions: list[PendingActionOut] = []
+    pending_actions: list[PendingActionOut] = Field(default_factory=list)
     trace_id: str
+    warnings: list[str] = Field(default_factory=list)
+    scan_result: dict[str, object] | None = None

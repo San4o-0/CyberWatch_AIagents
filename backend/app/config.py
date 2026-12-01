@@ -4,13 +4,28 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    app_name: str = "CyberWatch API"
+    app_version: str = "1.0.0"
+    environment: str = "development"
+
     database_url: str = "postgresql+asyncpg://cyberwatch:cyberwatch@localhost:5432/cyberwatch"
-    secret_key: str = "change-me"
+    database_echo: bool = False
+    secret_key: str = "change-me-please-use-a-long-random-secret-at-least-32-chars"
+
+    access_token_ttl_minutes: int = 60 * 24
+    jwt_algorithm: str = "HS256"
+
+    demo_email: str = "demo@cyberwatch.com"
+    demo_password: str = "CyberWatch2026!"
 
     openai_api_key: str | None = None
-    openai_model: str = ""
+    openai_base_url: str | None = None
+    openai_model: str = "gpt-4o-mini"
+    openai_input_price_per_1m: float = 0.15
+    openai_output_price_per_1m: float = 0.60
 
     mcp_env_file: str = "../mcp.env"
+    mcp_autostart: bool = True
 
     agent_max_tool_calls: int = 8
     agent_max_model_steps: int = 4
@@ -20,6 +35,12 @@ class Settings(BaseSettings):
     urlscan_poll_timeout_s: int = 60
     user_rate_limit_per_hour: int = 20
     service_cache_ttl_hours: int = 24
+    max_context_messages: int = 10
+    pending_action_ttl_minutes: int = 30
+
+    @property
+    def model_enabled(self) -> bool:
+        return bool(self.openai_api_key and self.openai_model)
 
 
 settings = Settings()

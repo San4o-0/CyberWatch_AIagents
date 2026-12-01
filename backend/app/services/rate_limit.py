@@ -1,5 +1,20 @@
+from __future__ import annotations
+
 import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.db.models import AgentRun
 
 
-async def check_user_quota(user_id: uuid.UUID) -> bool:
-    raise NotImplementedError
+async def check_user_quota(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    cutoff = datetime.now(UTC) - timedelta(hours=1)
+    count = await session.scalar(
+        select(func.count())
+        .select_from(AgentRun)
+        .where(AgentRun.user_id == user_id, AgentRun.started_at >= cutoff)
+    )
+    return int(count or 0) < settings.user_rate_limit_per_hour

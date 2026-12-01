@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.enums import CheckKind, RiskLevel
 from app.schemas.chat import Report
@@ -12,7 +12,7 @@ class CheckSummary(BaseModel):
     kind: CheckKind
     target_display: str
     risk_level: RiskLevel
-    sources: list[str]
+    sources: list[str] = Field(default_factory=list)
     created_at: datetime
 
 
