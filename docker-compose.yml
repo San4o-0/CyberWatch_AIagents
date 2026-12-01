@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cyberwatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberwatch}
+      POSTGRES_DB: ${POSTGRES_DB:-cyberwatch}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cyberwatch}:${POSTGRES_PASSWORD:-cyberwatch}@postgres:5432/${POSTGRES_DB:-cyberwatch}
+      MCP_ENV_FILE: /run/secrets/mcp_env
+    secrets:
+      - mcp_env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+secrets:
+  mcp_env:
+    file: ./mcp.env
+
+volumes:
+  pgdata:

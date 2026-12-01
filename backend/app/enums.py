@@ -1,0 +1,42 @@
+from enum import StrEnum
+
+
+class CheckKind(StrEnum):
+    URL = "url"
+    DOMAIN = "domain"
+    EMAIL = "email"
+    MESSAGE = "message"
+
+
+class RiskLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    UNKNOWN = "unknown"
+
+
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+    AWAITING_CONSENT = "awaiting_consent"
+    PARTIAL = "partial"
+    BUDGET_EXCEEDED = "budget_exceeded"
+    REFUSED = "refused"
+    FAILED = "failed"
+
+
+class ActionState(StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+    DONE = "done"
+
+
+class Intent(StrEnum):
+    URL = "url"
+    DOMAIN = "domain"
+    EMAIL = "email"
+    MESSAGE = "message"
+    ADVICE = "advice"
+    HISTORY = "history"

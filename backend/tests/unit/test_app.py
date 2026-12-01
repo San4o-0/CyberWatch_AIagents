@@ -1,0 +1,34 @@
+from fastapi.testclient import TestClient
+
+from app.agent.registry import INTENT_TOOLS, TOOLS
+from app.enums import Intent
+
+
+def test_api_routes_registered(client: TestClient) -> None:
+    paths = set(client.get("/openapi.json").json()["paths"])
+    expected = {
+        "/auth/register",
+        "/auth/login",
+        "/auth/logout",
+        "/chat",
+        "/actions/{action_id}/confirm",
+        "/actions/{action_id}/cancel",
+        "/checks",
+        "/checks/{check_id}",
+        "/health",
+        "/metrics",
+    }
+    assert expected <= paths
+
+
+def test_email_intent_uses_only_hibp() -> None:
+    assert INTENT_TOOLS[Intent.EMAIL] == ("hibp_breaches",)
+
+
+def test_url_intent_never_uses_hibp() -> None:
+    assert "hibp_breaches" not in INTENT_TOOLS[Intent.URL]
+
+
+def test_side_effect_tools_are_marked() -> None:
+    side_effect = {name for name, spec in TOOLS.items() if spec.side_effect}
+    assert side_effect == {"vt_submit_url", "urlscan_submit"}
