@@ -28,6 +28,7 @@ class RunStatus(StrEnum):
 class ActionState(StrEnum):
     PENDING = "pending"
     CONFIRMED = "confirmed"
+    POLLING = "polling"
     CANCELLED = "cancelled"
     EXPIRED = "expired"
     DONE = "done"

@@ -1,12 +1,251 @@
+from __future__ import annotations
+
+import re
 from typing import Any
 
-from app.analysis.risk_score import RiskSignal
-from app.schemas.chat import Report
+from app.agent.signals import numbers_in
+from app.analysis.message_cues import CUE_LABELS
+from app.analysis.risk_score import Impact, RiskResult, RiskSignal
+from app.enums import CheckKind, RiskLevel
+from app.schemas.chat import Finding, Report
+
+DEFAULT_LIMITATIONS = (
+    "Перевірка спирається на зовнішні бази та не гарантує виявлення всіх загроз. "
+    "Сервіси не відкривають сторінку, тому не бачать усіх її змін. Відсутність "
+    "спрацювань не означає, що сайт безпечний."
+)
+
+_ALLOWED_CONSTANT_NUMBERS = frozenset({1, 2, 3, 4, 5, 7, 8, 10, 20, 24, 30, 60, 90})
 
 
-def validate_explanation(raw: dict[str, Any], signals: list[RiskSignal]) -> Report | None:
-    raise NotImplementedError
+def _clean(value: Any, *, max_length: int = 2000) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:max_length]
 
 
-def template_report(signals: list[RiskSignal]) -> Report:
-    raise NotImplementedError
+def _signal_text(signal: RiskSignal) -> str:
+    value = signal.value
+    if signal.signal_id == "vt_url_reputation":
+        malicious = int(value.get("malicious") or 0)
+        suspicious = int(value.get("suspicious") or 0)
+        return f"VirusTotal: {malicious} рушіїв позначили URL шкідливим, {suspicious} — підозрілим."
+    if signal.signal_id == "urlscan_verdict":
+        return "URLScan: сканування позначене як шкідливе."
+    if signal.signal_id == "domain_new":
+        age = value.get("age_days")
+        return f"Домен створено зовсім недавно: {age} днів тому."
+    if signal.signal_id == "lookalike_brand":
+        brand = value.get("brand") or "відомий бренд"
+        domain = value.get("brand_domain") or ""
+        reason = value.get("reason")
+        suffix = " (схожість або гомогліфи)" if reason in {"distance", "homoglyph"} else ""
+        return f"Домен схожий на {brand} ({domain}), але йому не належить{suffix}."
+    if signal.signal_id == "urlscan_redirect":
+        return "Сканування URLScan показало перенаправлення на інший домен."
+    if signal.signal_id == "https_certificate":
+        if value.get("reason") == "no_certificate":
+            return "Не знайдено чинного HTTPS-сертифіката для домену."
+        if value.get("reason") == "new_certificate":
+            return f"HTTPS-сертифікат видано недавно: {value.get('age_days')} днів тому."
+        return "Сайт використовує незахищене з'єднання HTTP."
+    if signal.signal_id == "message_manipulation":
+        return "У повідомленні є ознаки соціальної інженерії."
+    if signal.signal_id == "email_breaches":
+        count = value.get("count") or 0
+        names = value.get("breaches") or []
+        label = ", ".join(str(name) for name in names[:5])
+        return f"Пошта з'являється у {count} відомих витоках: {label}."
+    return "Знайдено підозрілу ознаку."
+
+
+def template_report(
+    result: RiskResult,
+    *,
+    kind: CheckKind,
+    warnings: list[str] | None = None,
+) -> Report:
+    findings: list[Finding] = []
+    for signal in result.signals:
+        if signal.signal_id == "message_manipulation":
+            cues = signal.value.get("cues")
+            if isinstance(cues, list):
+                for cue in cues:
+                    if not isinstance(cue, dict):
+                        continue
+                    cue_id = str(cue.get("cue_id") or "")
+                    quote = str(cue.get("quote") or "")
+                    findings.append(
+                        Finding(
+                            signal_id=signal.signal_id,
+                            text=f"Ознака маніпуляції: {CUE_LABELS.get(cue_id, cue_id)}.",
+                            quote=quote,
+                            source=signal.source,
+                        )
+                    )
+            continue
+        findings.append(
+            Finding(
+                signal_id=signal.signal_id,
+                text=_signal_text(signal),
+                source=signal.source,
+            )
+        )
+
+    if result.level is RiskLevel.HIGH:
+        summary = (
+            "Виявлено серйозні ознаки загрози. Не переходьте за посиланням, не вводьте "
+            "пароль, код з SMS або дані картки."
+        )
+    elif result.level is RiskLevel.MEDIUM:
+        summary = (
+            "Є підозрілі ознаки. Не вводьте особисті дані, поки не перевірите сайт або "
+            "повідомлення через офіційний канал."
+        )
+    elif result.level is RiskLevel.UNKNOWN:
+        summary = (
+            "Недостатньо даних, щоб оцінити ризик. Це не означає, що об'єкт безпечний: "
+            "перевірте його через офіційний сайт або застосунок."
+        )
+    else:
+        summary = (
+            "Сервіси не знайшли відомих ознак шкоди. Це не гарантує безпеки: "
+            "перевіряйте адресу та не вводьте зайвих даних."
+        )
+
+    recommendations: list[str] = []
+    if kind in {CheckKind.URL, CheckKind.MESSAGE, CheckKind.DOMAIN}:
+        recommendations.extend(
+            [
+                "Перевірте адресу сайту вручну або через офіційний застосунок установи.",
+                "Не вводьте пароль, код підтвердження чи дані картки на незнайомих сторінках.",
+            ]
+        )
+    if kind is CheckKind.EMAIL:
+        recommendations.extend(
+            [
+                "Змініть пароль у сервісах, які з'явилися у витоках, і ввімкніть "
+                "двофакторну автентифікацію.",
+                "Перевірте, чи не використовуєте той самий пароль на інших сайтах.",
+                "Не переходьте за посиланнями з листів про «термінове оновлення пароля».",
+            ]
+        )
+    if any(signal.signal_id == "lookalike_brand" for signal in result.signals):
+        recommendations.append(
+            "Схоже на підробку бренду: перейдіть на офіційний сайт, набравши адресу вручну."
+        )
+    if any(signal.signal_id == "message_manipulation" for signal in result.signals):
+        recommendations.append(
+            "Не відповідайте на повідомлення і не переходьте за посиланнями; "
+            "зв'яжіться з установою за офіційним номером."
+        )
+    if any(signal.signal_id == "email_breaches" for signal in result.signals):
+        recommendations.append(
+            "Якщо ви використовували цю пошту в банку — зверніться до банку та перевірте операції."
+        )
+
+    limitations = DEFAULT_LIMITATIONS
+    if warnings:
+        limitations = f"{limitations} Недоступні або неповні джерела: {'; '.join(warnings)}."
+
+    return Report(
+        risk_level=result.level,
+        summary=summary,
+        findings=findings,
+        recommendations=list(dict.fromkeys(recommendations))[:6],
+        limitations=limitations,
+        sources=result.sources_answered,
+    )
+
+
+def _valid_quote(signal: RiskSignal, quote: str, message_text: str | None) -> bool:
+    if not message_text or quote not in message_text:
+        return False
+    quotes = signal.value.get("quotes")
+    return not (isinstance(quotes, list) and quote not in quotes)
+
+
+def _numbers_match(text: str, signals: list[RiskSignal]) -> bool:
+    allowed = set(_ALLOWED_CONSTANT_NUMBERS)
+    for signal in signals:
+        allowed |= numbers_in(signal.value)
+    return all(int(match.group(0)) in allowed for match in re.finditer(r"\d+", text))
+
+
+def validate_explanation(
+    raw: dict[str, Any],
+    signals: list[RiskSignal],
+    *,
+    level: RiskLevel,
+    sources: list[str],
+    message_text: str | None = None,
+) -> Report | None:
+    if not isinstance(raw, dict):
+        return None
+    summary = _clean(raw.get("summary"))
+    limitations = _clean(raw.get("limitations"), max_length=4000)
+    recommendations_raw = raw.get("recommendations")
+    findings_raw = raw.get("findings")
+    if not summary or not limitations or not isinstance(recommendations_raw, list):
+        return None
+    if not isinstance(findings_raw, list):
+        return None
+
+    recommendations = [
+        _clean(item, max_length=500) for item in recommendations_raw if _clean(item, max_length=500)
+    ][:6]
+    if not recommendations:
+        return None
+
+    signal_map = {signal.signal_id: signal for signal in signals}
+    findings: list[Finding] = []
+    for item in findings_raw[:12]:
+        if not isinstance(item, dict):
+            return None
+        signal_id = _clean(item.get("signal_id"), max_length=64)
+        text = _clean(item.get("text"), max_length=500)
+        quote = _clean(item.get("quote"), max_length=500) or None
+        signal = signal_map.get(signal_id)
+        if signal is None or not text:
+            return None
+        if signal.signal_id == "message_manipulation":
+            if quote is None or not _valid_quote(signal, quote, message_text):
+                return None
+        else:
+            quote = None
+        findings.append(
+            Finding(
+                signal_id=signal_id,
+                text=text,
+                quote=quote,
+                source=signal.source,
+            )
+        )
+
+    if signals and not findings:
+        return None
+    if any(signal.impact in {Impact.HIGH, Impact.MEDIUM} for signal in signals) and not findings:
+        return None
+
+    all_text = " ".join(
+        [summary, limitations, *recommendations, *(finding.text for finding in findings)]
+    )
+    if not _numbers_match(all_text, signals):
+        return None
+
+    lowered = summary.lower()
+    if (
+        level in {RiskLevel.HIGH, RiskLevel.MEDIUM}
+        and "безпечн" in lowered
+        and not re.search(r"(не\s+є\s+безпечн|небезпечн|не\s+можна\s+вважати\s+безпечн)", lowered)
+    ):
+        return None
+
+    return Report(
+        risk_level=level,
+        summary=summary,
+        findings=findings,
+        recommendations=recommendations,
+        limitations=limitations,
+        sources=sources,
+    )

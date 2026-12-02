@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from app.analysis.lookalike import lookalike_check
+from app.analysis.message_cues import MessageCue
+from app.analysis.risk_score import Impact, RiskSignal
+
+
+def parse_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def age_days(value: Any) -> int | None:
+    parsed = parse_datetime(value)
+    if parsed is None:
+        return None
+    return max(0, (datetime.now(UTC) - parsed).days)
+
+
+def _signal(
+    signal_id: str,
+    source: str,
+    impact: Impact,
+    value: dict[str, Any],
+) -> RiskSignal:
+    return RiskSignal(signal_id=signal_id, source=source, impact=impact, value=value)
+
+
+def vt_url_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if not data.get("found"):
+        return []
+    malicious = int(data.get("malicious") or 0)
+    suspicious = int(data.get("suspicious") or 0)
+    if malicious >= 3:
+        impact = Impact.HIGH
+    elif malicious >= 1 or suspicious >= 2:
+        impact = Impact.MEDIUM
+    else:
+        return []
+    return [
+        _signal(
+            "vt_url_reputation",
+            "VirusTotal",
+            impact,
+            {
+                "malicious": malicious,
+                "suspicious": suspicious,
+                "harmless": int(data.get("harmless") or 0),
+                "last_analysis_date": data.get("last_analysis_date"),
+            },
+        )
+    ]
+
+
+def urlscan_search_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    results = data.get("results")
+    if not isinstance(results, list):
+        return []
+    malicious = [
+        result for result in results if isinstance(result, dict) and result.get("malicious") is True
+    ]
+    if not malicious:
+        return []
+    return [
+        _signal(
+            "urlscan_verdict",
+            "URLScan",
+            Impact.HIGH,
+            {
+                "matches": len(malicious),
+                "uuids": [item.get("uuid") for item in malicious[:5]],
+                "score": malicious[0].get("score"),
+            },
+        )
+    ]
+
+
+def urlscan_result_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if not data.get("ready"):
+        return []
+    signals: list[RiskSignal] = []
+    if data.get("malicious") is True:
+        signals.append(
+            _signal(
+                "urlscan_verdict",
+                "URLScan",
+                Impact.HIGH,
+                {"score": data.get("score"), "final_url": data.get("final_url")},
+            )
+        )
+    if data.get("redirected_to_other_domain") is True:
+        signals.append(
+            _signal(
+                "urlscan_redirect",
+                "URLScan",
+                Impact.MEDIUM,
+                {
+                    "submitted_url": data.get("submitted_url"),
+                    "final_url": data.get("final_url"),
+                    "redirects": data.get("redirects") or [],
+                },
+            )
+        )
+    final_url = str(data.get("final_url") or "")
+    if final_url.startswith("http://"):
+        signals.append(
+            _signal(
+                "https_certificate",
+                "URLScan",
+                Impact.LOW,
+                {"reason": "no_https", "url": final_url},
+            )
+        )
+    return signals
+
+
+def vt_domain_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if not data.get("found"):
+        return []
+    signals: list[RiskSignal] = []
+    days = age_days(data.get("creation_date"))
+    if days is not None and days < 30:
+        signals.append(
+            _signal(
+                "domain_new",
+                "VirusTotal",
+                Impact.MEDIUM,
+                {"age_days": days, "creation_date": data.get("creation_date")},
+            )
+        )
+    certificate = data.get("last_https_certificate")
+    if not isinstance(certificate, dict):
+        signals.append(
+            _signal(
+                "https_certificate",
+                "VirusTotal",
+                Impact.LOW,
+                {"reason": "no_certificate"},
+            )
+        )
+    else:
+        cert_days = age_days(certificate.get("not_before"))
+        if cert_days is not None and cert_days < 7:
+            signals.append(
+                _signal(
+                    "https_certificate",
+                    "VirusTotal",
+                    Impact.LOW,
+                    {"reason": "new_certificate", "age_days": cert_days},
+                )
+            )
+    return signals
+
+
+def rdap_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if not data.get("found"):
+        return []
+    days = age_days(data.get("registered_at"))
+    if days is None or days >= 30:
+        return []
+    return [
+        _signal(
+            "domain_new",
+            "RDAP",
+            Impact.MEDIUM,
+            {"age_days": days, "registered_at": data.get("registered_at")},
+        )
+    ]
+
+
+def lookalike_signals(domain: str) -> list[RiskSignal]:
+    match = lookalike_check(domain)
+    if match is None:
+        return []
+    return [
+        _signal(
+            "lookalike_brand",
+            "lookalike_check",
+            Impact.HIGH,
+            {
+                "brand": match.brand,
+                "brand_domain": match.brand_domain,
+                "distance": match.distance,
+                "homoglyphs": match.homoglyphs,
+                "punycode": match.punycode,
+                "reason": match.reason,
+            },
+        )
+    ]
+
+
+def message_signals(cues: list[MessageCue]) -> list[RiskSignal]:
+    if not cues:
+        return []
+    impact = Impact.MEDIUM if len(cues) >= 2 else Impact.LOW
+    return [
+        _signal(
+            "message_manipulation",
+            "message_cues",
+            impact,
+            {
+                "count": len(cues),
+                "cues": [{"cue_id": cue.cue_id, "quote": cue.quote} for cue in cues],
+                "quotes": [cue.quote for cue in cues],
+            },
+        )
+    ]
+
+
+def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if not data.get("found"):
+        return []
+    breaches = data.get("breaches")
+    if not isinstance(breaches, list) or not breaches:
+        return []
+    names = [
+        str(item.get("name")) for item in breaches if isinstance(item, dict) and item.get("name")
+    ]
+    return [
+        _signal(
+            "email_breaches",
+            "HIBP",
+            Impact.MEDIUM,
+            {"count": len(breaches), "breaches": names[:10]},
+        )
+    ]
+
+
+def numbers_in(value: Any) -> set[int]:
+    found: set[int] = set()
+    if isinstance(value, bool):
+        return found
+    if isinstance(value, int):
+        found.add(value)
+    elif isinstance(value, float):
+        found.add(int(value))
+    elif isinstance(value, str):
+        for match in re.finditer(r"\d+", value):
+            found.add(int(match.group(0)))
+    elif isinstance(value, list):
+        for item in value:
+            found |= numbers_in(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            found |= numbers_in(item)
+    return found
