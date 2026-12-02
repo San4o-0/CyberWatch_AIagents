@@ -1,26 +1,182 @@
+from __future__ import annotations
+
+import base64
+import os
+from datetime import UTC, datetime
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server import MCPServer
+
+from mcp_servers.common.env import load_api_key
+from mcp_servers.common.errors import ToolError, ToolErrorCode, error_payload
+from mcp_servers.common.http import fetch_json
+from mcp_servers.common.rate_limit import AsyncRateLimiter
+from mcp_servers.common.validation import normalize_domain, normalize_url
 
 mcp = MCPServer("virustotal-mcp")
+RATE_LIMITER = AsyncRateLimiter(float(os.environ.get("VIRUSTOTAL_MIN_INTERVAL_S", "15")))
+BASE_URL = os.environ.get("VIRUSTOTAL_BASE_URL", "https://www.virustotal.com/api/v3").rstrip("/")
+
+
+def _headers() -> dict[str, str]:
+    key = load_api_key("VIRUSTOTAL_API_KEY")
+    if not key:
+        raise ToolError(
+            ToolErrorCode.UNAVAILABLE,
+            "VirusTotal недоступний: не налаштовано ключ API",
+        )
+    return {"x-apikey": key}
+
+
+def _iso(timestamp: int | float | None) -> str | None:
+    if timestamp is None:
+        return None
+    try:
+        return datetime.fromtimestamp(float(timestamp), UTC).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _url_id(url: str) -> str:
+    return base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _error(exc: ToolError) -> dict[str, object]:
+    return error_payload(exc.code, str(exc), retry_after=exc.retry_after)
 
 
 @mcp.tool()
 async def vt_url_report(url: str) -> dict[str, Any]:
     """Наявний звіт VirusTotal для URL: спрацювання, категорії, дата аналізу."""
-    raise NotImplementedError
+    normalized = ""
+    try:
+        normalized = normalize_url(url)
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json(
+            "GET",
+            f"{BASE_URL}/urls/{_url_id(normalized)}",
+            headers=headers,
+        )
+    except ToolError as exc:
+        if exc.code is ToolErrorCode.NOT_FOUND and normalized:
+            return {"found": False, "url": normalized}
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal повернув неочікувану відповідь")
+    attributes = payload["data"].get("attributes")
+    if not isinstance(attributes, dict):
+        attributes = {}
+    stats = attributes.get("last_analysis_stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    return {
+        "found": True,
+        "url": normalized,
+        "malicious": int(stats.get("malicious", 0)),
+        "suspicious": int(stats.get("suspicious", 0)),
+        "harmless": int(stats.get("harmless", 0)),
+        "undetected": int(stats.get("undetected", 0)),
+        "categories": attributes.get("categories") or {},
+        "last_analysis_date": _iso(attributes.get("last_analysis_date")),
+        "last_submission_date": _iso(attributes.get("last_submission_date")),
+        "first_submission_date": _iso(attributes.get("first_submission_date")),
+        "reputation": attributes.get("reputation"),
+        "times_submitted": attributes.get("times_submitted"),
+        "last_final_url": attributes.get("last_final_url"),
+        "permalink": f"https://www.virustotal.com/gui/url/{_url_id(normalized)}",
+    }
 
 
 @mcp.tool()
 async def vt_domain_report(domain: str) -> dict[str, Any]:
     """Репутація домену, дата створення, останній HTTPS-сертифікат, статистика."""
-    raise NotImplementedError
+    normalized = ""
+    try:
+        normalized = normalize_domain(domain)
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json(
+            "GET",
+            f"{BASE_URL}/domains/{normalized}",
+            headers=headers,
+        )
+    except ToolError as exc:
+        if exc.code is ToolErrorCode.NOT_FOUND and normalized:
+            return {"found": False, "domain": normalized}
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal повернув неочікувану відповідь")
+    attributes = payload["data"].get("attributes")
+    if not isinstance(attributes, dict):
+        attributes = {}
+
+    certificate = attributes.get("last_https_certificate")
+    cert_summary: dict[str, Any] | None = None
+    if isinstance(certificate, dict):
+        validity = certificate.get("validity")
+        if not isinstance(validity, dict):
+            validity = {}
+        issuer = certificate.get("issuer")
+        subject = certificate.get("subject")
+        cert_summary = {
+            "not_before": validity.get("not_before"),
+            "not_after": validity.get("not_after"),
+            "issuer": issuer if isinstance(issuer, dict) else {},
+            "subject": subject if isinstance(subject, dict) else {},
+        }
+
+    stats = attributes.get("last_analysis_stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    return {
+        "found": True,
+        "domain": normalized,
+        "reputation": attributes.get("reputation"),
+        "creation_date": _iso(attributes.get("creation_date")),
+        "registrar": attributes.get("registrar"),
+        "categories": attributes.get("categories") or {},
+        "malicious": int(stats.get("malicious", 0)),
+        "suspicious": int(stats.get("suspicious", 0)),
+        "harmless": int(stats.get("harmless", 0)),
+        "last_https_certificate": cert_summary,
+        "permalink": f"https://www.virustotal.com/gui/domain/{normalized}",
+    }
 
 
 @mcp.tool()
 async def vt_submit_url(url: str) -> dict[str, Any]:
     """Нове сканування URL. Побічний ефект, лише після згоди користувача."""
-    raise NotImplementedError
+    try:
+        normalized = normalize_url(url)
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json(
+            "POST",
+            f"{BASE_URL}/urls",
+            headers=headers,
+            data={"url": normalized},
+        )
+    except ToolError as exc:
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal повернув неочікувану відповідь")
+    return {
+        "submitted": True,
+        "url": normalized,
+        "analysis_id": payload["data"].get("id"),
+        "analysis_type": payload["data"].get("type"),
+        "message": "Сканування прийнято VirusTotal",
+    }
 
 
 if __name__ == "__main__":
