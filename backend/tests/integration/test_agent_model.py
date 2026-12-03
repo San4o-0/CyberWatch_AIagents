@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import json
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.limits import RunLimits
 from app.agent.loop import AgentRunner
 from app.agent.model import ModelToolCall, ModelTurn
-from app.enums import RunStatus
+from app.db.models import AgentRun
+from app.enums import RiskLevel, RunStatus
 from tests.integration.test_agent import (  # noqa: F401
     FakeHub,
     _public_host,
@@ -36,9 +41,16 @@ def turn(*calls: ModelToolCall, content: str | None = None, cost: float = 0.0001
 
 
 class FakeModel:
-    def __init__(self, turns: list[ModelTurn], explanation: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        turns: list[ModelTurn],
+        explanation: dict[str, Any] | None = None,
+        *,
+        delay_s: float = 0.0,
+    ) -> None:
         self.turns = turns
         self.explanation = explanation
+        self.delay_s = delay_s
         self.chat_calls = 0
 
     @property
@@ -53,13 +65,17 @@ class FakeModel:
         response_format: dict[str, Any] | None = None,
     ) -> ModelTurn | None:
         self.chat_calls += 1
+        if self.delay_s:
+            await asyncio.sleep(self.delay_s)
         return self.turns.pop(0) if self.turns else turn(content="Готово")
 
-    async def explain(self, **_: Any) -> dict[str, Any] | None:
-        return self.explanation
+    async def explain(self, **_: Any) -> ModelTurn | None:
+        if self.explanation is None:
+            return None
+        return turn(content=json.dumps(self.explanation, ensure_ascii=False), cost=0.0002)
 
-    async def advice(self, message: str, history: list[dict[str, Any]]) -> str | None:
-        return "Порада від моделі"
+    async def advice(self, message: str, history: list[dict[str, Any]]) -> ModelTurn | None:
+        return turn(content="Порада від моделі")
 
 
 def empty_url_responses() -> dict[str, Any]:
@@ -121,10 +137,6 @@ async def test_model_cannot_call_side_effect_or_repeat(db_session: AsyncSession)
 
 
 async def test_model_tool_calls_are_traced(db_session: AsyncSession) -> None:
-    from sqlalchemy import select
-
-    from app.db.models import AgentRun
-
     user = await make_user(db_session, "model-trace@example.com")
     hub = FakeHub(high_url_responses())
     model = FakeModel([turn(tool_call("c1", "vt_domain_report", domain="www.example.com"))])
@@ -141,3 +153,88 @@ async def test_model_tool_calls_are_traced(db_session: AsyncSession) -> None:
     assert all("duration_ms" in step for step in tool_steps)
     assert any(step.get("type") == "model" for step in run.steps)
     assert hub.count("vt_domain_report") == 1
+
+
+def limits(**overrides: Any) -> RunLimits:
+    return dataclasses.replace(RunLimits.from_settings(), **overrides)
+
+
+async def stored_run(session: AsyncSession, run_id: Any) -> AgentRun:
+    run = await session.scalar(select(AgentRun).where(AgentRun.id == run_id))
+    assert run is not None
+    return run
+
+
+async def test_explanation_cost_is_accounted(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "model-cost@example.com")
+    hub = FakeHub(high_url_responses())
+    explanation = {
+        "summary": "Виявлено серйозні ознаки загрози, не переходьте за посиланням.",
+        "findings": [
+            {"signal_id": "vt_url_reputation", "text": "5 рушіїв позначили URL шкідливим."},
+            {"signal_id": "urlscan_verdict", "text": "URLScan позначив сканування шкідливим."},
+        ],
+        "recommendations": ["Не вводьте пароль на цій сторінці."],
+        "limitations": "Сервіси не гарантують виявлення всіх загроз.",
+    }
+    model = FakeModel([turn(content="Готово")], explanation)
+    response = await AgentRunner(hub=hub, model=model).run(
+        db_session, user.id, "Чи безпечно перейти за https://example.com/login?"
+    )
+
+    assert response.status is RunStatus.COMPLETED
+    assert response.report is not None
+    assert response.report.summary == explanation["summary"]
+    run = await stored_run(db_session, response.run_id)
+    assert run.tokens_in == 200
+    assert float(run.cost_usd) == 0.0003
+    assert {"type": "explanation", "result": "model"} in run.steps
+
+
+async def test_rejected_explanation_uses_template_without_partial(
+    db_session: AsyncSession,
+) -> None:
+    user = await make_user(db_session, "model-reject@example.com")
+    hub = FakeHub(high_url_responses())
+    explanation = {
+        "summary": "Сайт має 5 шкідливих виявлень з 66.",
+        "findings": [{"signal_id": "vt_url_reputation", "text": "5 з 66 рушіїв."}],
+        "recommendations": ["Не переходьте."],
+        "limitations": "Обмеження.",
+    }
+    model = FakeModel([turn(content="Готово")], explanation)
+    response = await AgentRunner(hub=hub, model=model).run(
+        db_session, user.id, "Чи безпечно перейти за https://example.com/login?"
+    )
+
+    assert response.status is RunStatus.COMPLETED
+    assert response.report is not None
+    assert response.report.risk_level is RiskLevel.HIGH
+    assert any("шаблонний звіт" in warning for warning in response.warnings)
+    run = await stored_run(db_session, response.run_id)
+    assert {"type": "explanation", "result": "rejected"} in run.steps
+
+
+async def test_request_time_limit_stops_model(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "model-time@example.com")
+    hub = FakeHub(high_url_responses())
+    model = FakeModel([], delay_s=5)
+    response = await AgentRunner(limits(request_timeout_s=1), hub=hub, model=model).run(
+        db_session, user.id, "Чи безпечно перейти за https://example.com/login?"
+    )
+
+    assert response.status is RunStatus.BUDGET_EXCEEDED
+    assert response.report is not None
+    assert model.chat_calls == 1
+
+
+async def test_tool_call_limit_is_enforced(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "model-tools@example.com")
+    hub = FakeHub(high_url_responses())
+    response = await AgentRunner(limits(max_tool_calls=2), hub=hub, model=FakeModel([])).run(
+        db_session, user.id, "Чи безпечно перейти за https://example.com/login?"
+    )
+
+    assert response.status is RunStatus.BUDGET_EXCEEDED
+    assert len(hub.calls) == 2
+    assert response.report is not None

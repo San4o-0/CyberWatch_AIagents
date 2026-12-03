@@ -37,7 +37,7 @@ class ModelTurn:
     cost_usd: float
 
 
-def _json_object(text: str) -> dict[str, Any] | None:
+def parse_json_object(text: str) -> dict[str, Any] | None:
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
@@ -140,7 +140,7 @@ class ModelClient:
         sources: list[str],
         warnings: list[str],
         message_text: str | None,
-    ) -> dict[str, Any] | None:
+    ) -> ModelTurn | None:
         if not self.available:
             return None
         payload = {
@@ -170,15 +170,12 @@ class ModelClient:
                 ),
             },
         ]
-        turn = await self.chat(
+        return await self.chat(
             messages,
             response_format={"type": "json_object"},
         )
-        if turn is None or not turn.content:
-            return None
-        return _json_object(turn.content)
 
-    async def advice(self, message: str, history: list[dict[str, Any]]) -> str | None:
+    async def advice(self, message: str, history: list[dict[str, Any]]) -> ModelTurn | None:
         if not self.available:
             return None
         messages = [
@@ -186,10 +183,7 @@ class ModelClient:
             *history,
             {"role": "user", "content": message},
         ]
-        turn = await self.chat(messages)
-        if turn is None or not turn.content:
-            return None
-        return turn.content.strip()
+        return await self.chat(messages)
 
 
 model_client = ModelClient()

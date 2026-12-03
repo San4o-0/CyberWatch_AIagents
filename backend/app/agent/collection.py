@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -40,6 +41,7 @@ ERROR_TEXT = {
     "timeout": "тайм-аут",
     "not_found": "даних не знайдено",
     "invalid_input": "некоректні дані",
+    "budget_exceeded": "вичерпано ліміт перевірок на запит",
 }
 
 
@@ -96,9 +98,19 @@ def masked_args(tool: str, args: dict[str, Any]) -> dict[str, Any]:
 
 
 class ToolCaller:
-    def __init__(self, hub: McpHub, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        hub: McpHub,
+        session: AsyncSession,
+        *,
+        max_calls: int | None = None,
+        deadline: float | None = None,
+    ) -> None:
         self.hub = hub
         self.session = session
+        self.max_calls = max_calls
+        self.deadline = deadline
+        self.limit_hit = False
         self.external_calls = 0
         self.actor = "code"
         self.invocations: list[ToolInvocation] = []
@@ -128,6 +140,31 @@ class ToolCaller:
             }
         )
 
+    def _limit_error(self) -> ToolResult | None:
+        if self.max_calls is not None and self.external_calls >= self.max_calls:
+            return ToolResult(
+                ok=False,
+                error_code="budget_exceeded",
+                error_message="Вичерпано ліміт викликів інструментів на запит",
+            )
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            return ToolResult(
+                ok=False, error_code="timeout", error_message="Вичерпано час на запит"
+            )
+        return None
+
+    async def _call_hub(self, tool: str, args: dict[str, Any]) -> ToolResult:
+        if self.deadline is None:
+            return await self.hub.call(tool, args)
+        try:
+            async with asyncio.timeout(max(self.deadline - time.monotonic(), 0.001)):
+                return await self.hub.call(tool, args)
+        except TimeoutError:
+            self.limit_hit = True
+            return ToolResult(
+                ok=False, error_code="timeout", error_message="Вичерпано час на запит"
+            )
+
     async def call(
         self,
         tool: str,
@@ -150,7 +187,14 @@ class ToolCaller:
             self._record(tool, args, result, cached=True, started=started)
             return result
 
-        result = await self.hub.call(tool, args)
+        limit_error = self._limit_error()
+        if limit_error is not None:
+            self.limit_hit = True
+            self._seen[seen_key] = limit_error
+            self._record(tool, args, limit_error, cached=False, started=started)
+            return limit_error
+
+        result = await self._call_hub(tool, args)
         self.external_calls += 1
         if result.ok and result.data is not None:
             await put_cached(self.session, key, result.data)

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -31,6 +34,7 @@ from app.agent.model import (
     ModelToolCall,
     ModelTurn,
     model_client,
+    parse_json_object,
 )
 from app.agent.registry import TOOLS, allowed_tool_names, model_tool_specs
 from app.analysis.extract_links import extract_links
@@ -53,6 +57,13 @@ RISK_LABELS = {
     RiskLevel.MEDIUM: "середній",
     RiskLevel.HIGH: "високий",
     RiskLevel.UNKNOWN: "невідомо",
+}
+
+
+EXPLANATION_WARNINGS = {
+    "rejected": "Пояснення ШІ не пройшло перевірку, тому показано шаблонний звіт.",
+    "unavailable": "Модель ШІ недоступна, тому показано шаблонний звіт.",
+    "skipped_budget": "Вичерпано ліміт часу або вартості, тому показано шаблонний звіт.",
 }
 
 
@@ -138,6 +149,7 @@ class AgentRunner:
         self._cost_usd = 0.0
         self._model_failed = False
         self._budget_hit = False
+        self._deadline: float | None = None
 
     async def run(
         self,
@@ -146,6 +158,7 @@ class AgentRunner:
         message: str,
         conversation_id: uuid.UUID | None = None,
     ) -> ChatResponse:
+        self._deadline = time.monotonic() + self.limits.request_timeout_s
         if not await check_user_quota(session, user_id):
             raise QuotaExceededError("Перевищено ліміт запитів на годину")
 
@@ -204,6 +217,7 @@ class AgentRunner:
             **(run.checkpoint or {}),
             "intent": intent.value if intent else "off_topic",
             "status": response.status.value,
+            "model_failed": self._model_failed,
         }
         session.add(
             ChatMessage(
@@ -241,13 +255,22 @@ class AgentRunner:
             return await self._history_response(session, run, conversation, user_id)
 
         if intent is Intent.ADVICE:
-            reply = await self.model.advice(message, history)
-            if reply is None:
-                self._model_failed = self.model.available
-                reply = _advice_template(message)
-            return self._response(run, conversation, RunStatus.COMPLETED, reply)
+            turn = (
+                await self._call_model(lambda: self.model.advice(message, history))
+                if self.model.available
+                else None
+            )
+            reply = (turn.content or "").strip() if turn else ""
+            return self._response(
+                run, conversation, RunStatus.COMPLETED, reply or _advice_template(message)
+            )
 
-        caller = ToolCaller(self.hub, session)
+        caller = ToolCaller(
+            self.hub,
+            session,
+            max_calls=self.limits.max_tool_calls,
+            deadline=self._deadline,
+        )
 
         if intent is Intent.EMAIL:
             email = extract_email(message)
@@ -340,14 +363,9 @@ class AgentRunner:
         caller.actor = "model"
         try:
             for step in range(1, self.limits.max_model_steps + 1):
-                if self._cost_usd >= self.limits.max_cost_usd:
-                    self._budget_hit = True
-                    break
-                turn = await self.model.chat(messages, tools=tools)
+                turn = await self._call_model(lambda: self.model.chat(messages, tools=tools))
                 if turn is None:
-                    self._model_failed = True
                     break
-                self._account(turn)
                 run.steps = [
                     *(run.steps or []),
                     {
@@ -454,12 +472,10 @@ class AgentRunner:
             collected.sources_answered,
             collected.sources_failed,
         )
-        report, explanation_warning = await self._build_report(collected, risk)
+        report, explanation = await self._build_report(collected, risk)
         warnings = [*collected.warnings]
-        if explanation_warning:
-            warnings.append(explanation_warning)
-            if self.model.available and not collected.consents:
-                collected.status = RunStatus.PARTIAL
+        if explanation in EXPLANATION_WARNINGS:
+            warnings.append(EXPLANATION_WARNINGS[explanation])
 
         check = Check(
             user_id=user_id,
@@ -498,7 +514,7 @@ class AgentRunner:
         ]
 
         status = collected.status
-        if self._budget_hit:
+        if self._budget_hit or caller.limit_hit:
             status = RunStatus.BUDGET_EXCEEDED
         if collected.consents:
             reply = (
@@ -513,6 +529,7 @@ class AgentRunner:
         run.steps = [
             *(run.steps or []),
             *caller.trace,
+            {"type": "explanation", "result": explanation},
             {
                 "type": "result",
                 "kind": collected.kind.value,
@@ -542,9 +559,14 @@ class AgentRunner:
         self,
         collected: Collected,
         risk: RiskResult,
-    ) -> tuple[Report, str | None]:
-        if self.model.available:
-            raw = await self.model.explain(
+    ) -> tuple[Report, str]:
+        template = template_report(risk, kind=collected.kind, warnings=collected.warnings)
+        if not self.model.available:
+            return template, "template"
+        if self._budget_hit:
+            return template, "skipped_budget"
+        turn = await self._call_model(
+            lambda: self.model.explain(
                 level=risk.level,
                 kind=collected.kind,
                 signals=risk.signals,
@@ -552,22 +574,25 @@ class AgentRunner:
                 warnings=collected.warnings,
                 message_text=collected.message_text,
             )
-            if raw is not None:
-                report = validate_explanation(
-                    raw,
-                    risk.signals,
-                    level=risk.level,
-                    sources=risk.sources_answered,
-                    message_text=collected.message_text,
-                )
-                if report is not None:
-                    return report, None
-            self._model_failed = True
-            return (
-                template_report(risk, kind=collected.kind, warnings=collected.warnings),
-                "Пояснення ШІ не пройшло перевірку, тому показано шаблонний звіт.",
+        )
+        if turn is None:
+            return template, "skipped_budget" if self._budget_hit else "unavailable"
+        raw = parse_json_object(turn.content or "")
+        report = (
+            validate_explanation(
+                raw,
+                risk.signals,
+                level=risk.level,
+                sources=risk.sources_answered,
+                message_text=collected.message_text,
             )
-        return template_report(risk, kind=collected.kind, warnings=collected.warnings), None
+            if raw is not None
+            else None
+        )
+        if report is None:
+            logger.warning("Model explanation rejected, using template report")
+            return template, "rejected"
+        return report, "model"
 
     async def _history_response(
         self,
@@ -631,6 +656,30 @@ class AgentRunner:
             trace_id=run.trace_id,
             warnings=warnings or [],
         )
+
+    async def _call_model(
+        self,
+        request: Callable[[], Awaitable[ModelTurn | None]],
+    ) -> ModelTurn | None:
+        remaining = (
+            self._deadline - time.monotonic()
+            if self._deadline is not None
+            else float(self.limits.request_timeout_s)
+        )
+        if remaining <= 0 or self._cost_usd >= self.limits.max_cost_usd:
+            self._budget_hit = True
+            return None
+        try:
+            async with asyncio.timeout(remaining):
+                turn = await request()
+        except TimeoutError:
+            self._budget_hit = True
+            return None
+        if turn is None:
+            self._model_failed = True
+            return None
+        self._account(turn)
+        return turn
 
     def _account(self, turn: ModelTurn) -> None:
         self._tokens_in += turn.tokens_in
