@@ -24,7 +24,7 @@ def _clean(value: Any, *, max_length: int = 2000) -> str:
     return value.strip()[:max_length]
 
 
-def _signal_text(signal: RiskSignal) -> str:
+def signal_fact(signal: RiskSignal) -> str:
     value = signal.value
     if signal.signal_id == "vt_url_reputation":
         malicious = int(value.get("malicious") or 0)
@@ -87,7 +87,7 @@ def template_report(
         findings.append(
             Finding(
                 signal_id=signal.signal_id,
-                text=_signal_text(signal),
+                text=signal_fact(signal),
                 source=signal.source,
             )
         )
