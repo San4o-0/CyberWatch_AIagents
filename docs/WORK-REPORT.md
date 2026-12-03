@@ -212,7 +212,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | M7 Risk score + пояснення | ✅ | `risk_score`, `validate_explanation` |
 | M8 Акаунти/історія | ✅ | JWT, argon2, `checks` |
 | M9 UI | ✅ | Vue 3 |
-| M10 Деградація | ✅ / частково | fallback, partial, template; DB-down сценарій потребує доопрацювання |
+| M10 Деградація | ✅ | fallback, partial, template; без БД — перевірка без історії з попередженням |
 
 | AC | Стан | Підтвердження |
 |---|---|---|
@@ -221,9 +221,9 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | AC-3 | ✅ | risk_score + model cannot override |
 | AC-4 | ✅ | signal/quote/number validation + eval |
 | AC-5 | ✅ | SSRF tests + refused без викликів |
-| AC-6 | ✅ / частково | partial/template; DB-down не повністю |
+| AC-6 | ✅ | partial/template; без БД — звіт із чесним попередженням |
 | AC-7 | ✅ | email privacy test |
-| AC-8 | ✅ | ліміти циклу, duplicate blocking |
+| AC-8 | ✅ | кроки, час 90 с, 8 викликів, вартість; duplicate blocking; `test_agent_model.py` |
 | AC-9 | ✅ | URLScan resume test |
 | AC-10 | ✅ | isolation test |
 | AC-11 | ✅ | offline eval gate |
@@ -236,7 +236,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-181 passed, 4 deselected
+215 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:
@@ -250,7 +250,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ```text
 ruff check .          — All checks passed
 ruff format --check . — 99 files already formatted
-mypy app mcp_servers  — Success: no issues found in 67 source files
+mypy app mcp_servers  — Success: no issues found in 68 source files
 ```
 
 ### Frontend
@@ -304,15 +304,14 @@ hibp:      6/6, 0 leaks
 
 1. **Живі API-ключі.** VirusTotal, URLScan і HIBP перевірені контрактними тестами та
    запуском MCP-процесів, але не живими запитами. Офлайн-фікстури синтетичні.
-2. **Живий прогін моделі.** Код OpenAI-клієнта реалізовано, але без ключа перевірено
-   лише fallback. Потрібен тест із `OPENAI_API_KEY`.
+2. **Живий прогін моделі.** Пояснення перевірено на `gpt-4o-mini` для URL, повідомлення
+   й пошти: з промптом 1.1.0 усі пройшли валідацію. Повний живий eval із ключами сервісів
+   ще не прогнаний.
 3. **Docker Compose.** Локальний PostgreSQL-шлях перевірено; повний `docker compose up`
    не запускався, бо Docker Desktop був вимкнений.
-4. **DB-down під час сесії.** Потрібен graceful-режим «перевірка виконана, історія не
-   збережена» замість помилки.
-5. **Live eval recordings.** Замінити `evals/recordings/` реальними записами й оновити
+4. **Live eval recordings.** Замінити `evals/recordings/` реальними записами й оновити
    `results/release-eval.json`.
-6. **Реліз.** Поставити тег `v1.0.0`, заповнити live-результати в manifest, провести
+5. **Реліз.** Поставити тег `v1.0.0`, заповнити live-результати в manifest, провести
    фінальну репетицію демо.
 
 ---
@@ -327,3 +326,21 @@ f9b806e feat(backend): implement deterministic core, MCP servers, agent and auth
 ```
 
 Запушено в `origin/main`: `2fd4c46..22ac7b7`.
+
+---
+
+## 11. Рев'ю й доопрацювання
+
+Після рев'ю коду проти ТЗ знайдено й виправлено:
+
+| Знахідка | Наслідок | Виправлення |
+|---|---|---|
+| На шляху з моделлю `urlscan_search` перевірявся за аргументом `url`, а інструмент приймає `query` | Для повідомлень із посиланнями картка згоди не з'являлася | Інструменти моделі проходять через ті самі колектори, що й конвеєр без ШІ |
+| Модель сама рахувала суми («з 66») і шкали («з 100») | Живі пояснення URL відкидалися, користувач бачив шаблон і `partial` | Промпт 1.1.0 з перевіреними фактами; відкинуте пояснення більше не змінює статус |
+| `explain` і `advice` не враховували токени | Вартість у `agent_runs` занижена, ліміт 0,02 $ не діяв | Усі виклики моделі проходять через облік вартості |
+| Ліміт часу 90 с не застосовувався | AC-8 виконувався лише для кроків і викликів | Дедлайн на моделі й інструментах, стан `budget_exceeded` |
+| При вичерпанні ліміту частина `tool_calls` лишалася без відповіді | Наступний запит до OpenAI падав би з помилкою 400 | Кожен виклик отримує відповідь |
+| Дія у стані `polling` не поверталася в інтерфейс | Кнопки «Дочитати результат» не було | Стан дії в API й окремий вигляд картки |
+| Немає фільтра лайки й «повторів фраз» (розд. 8) | — | Фільтр на вході й на виході моделі |
+| Недоступна БД давала помилку (розд. 9) | — | Перевірка без історії з попередженням, `503` для історії |
+| Тести підхоплювали `OPENAI_API_KEY` з оточення | Нестабільні результати й витрати на живі запити | Ключ обнуляється в `conftest.py` |
