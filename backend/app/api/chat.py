@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from app.agent.loop import AgentRunner, ConversationNotFoundError, QuotaExceededError
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUserId, DbSession
 from app.schemas.chat import ChatRequest, ChatResponse
 
 router = APIRouter(tags=["chat"])
@@ -10,14 +10,14 @@ router = APIRouter(tags=["chat"])
 @router.post("/chat")
 async def chat(
     payload: ChatRequest,
-    user: CurrentUser,
+    user_id: CurrentUserId,
     session: DbSession,
 ) -> ChatResponse:
     runner = AgentRunner()
     try:
         return await runner.run(
             session,
-            user.id,
+            user_id,
             payload.message,
             payload.conversation_id,
         )

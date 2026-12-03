@@ -22,6 +22,7 @@ from app.agent.collection import (
     collect_email,
     collect_message,
     collect_url,
+    finish_status,
     merge_model_extras,
     persist_consents,
 )
@@ -44,6 +45,7 @@ from app.analysis.risk_score import RiskResult, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
 from app.config import settings
 from app.db.models import AgentRun, ChatMessage, Check, Conversation, PendingAction, Signal
+from app.db.session import DB_ERRORS, database_available, safe_rollback
 from app.enums import CheckKind, Intent, RiskLevel, RunStatus
 from app.mcp_client.client import McpHub, mcp_hub
 from app.observability import metrics
@@ -61,6 +63,13 @@ RISK_LABELS = {
 }
 
 
+DB_DOWN_WARNING = (
+    "База даних тимчасово недоступна: перевірку виконано, але її не збережено в історії."
+)
+NO_DB_CONSENT_WARNING = (
+    "Нове сканування за згодою недоступне, поки база даних не працює: згоду ніде зберегти."
+)
+
 REPEAT_REPLY = (
     "Я не повторюю фрази на замовлення. Можу перевірити посилання, сайт, пошту або "
     "підозріле повідомлення чи підказати, що робити після шахрайства."
@@ -75,6 +84,13 @@ EXPLANATION_WARNINGS = {
     "unavailable": "Модель ШІ недоступна, тому показано шаблонний звіт.",
     "skipped_budget": "Вичерпано ліміт часу або вартості, тому показано шаблонний звіт.",
 }
+
+
+def _trace_id() -> str:
+    trace_id = trace_id_var.get()
+    if not trace_id or trace_id == "-":
+        return uuid.uuid4().hex
+    return trace_id
 
 
 class QuotaExceededError(Exception):
@@ -160,6 +176,7 @@ class AgentRunner:
         self._model_failed = False
         self._budget_hit = False
         self._deadline: float | None = None
+        self._persist = True
 
     async def run(
         self,
@@ -169,6 +186,8 @@ class AgentRunner:
         conversation_id: uuid.UUID | None = None,
     ) -> ChatResponse:
         self._deadline = time.monotonic() + self.limits.request_timeout_s
+        if not await database_available(session):
+            return await self._run_without_database(session, user_id, message, conversation_id)
         if not await check_user_quota(session, user_id):
             raise QuotaExceededError("Перевищено ліміт запитів на годину")
 
@@ -176,16 +195,13 @@ class AgentRunner:
         history = await self._history(session, conversation.id)
         intent = detect_intent(message)
 
-        trace_id = trace_id_var.get()
-        if not trace_id or trace_id == "-":
-            trace_id = uuid.uuid4().hex
         run = AgentRun(
             user_id=user_id,
             conversation_id=conversation.id,
             status=RunStatus.RUNNING.value,
             steps=[{"type": "input", "intent": intent.value if intent else "off_topic"}],
             checkpoint={},
-            trace_id=trace_id,
+            trace_id=_trace_id(),
         )
         session.add(run)
         session.add(
@@ -239,7 +255,46 @@ class AgentRunner:
         conversation.updated_at = datetime.now(UTC)
         metrics.record_run_status(response.status.value)
         metrics.record_cost(self._cost_usd)
-        await session.commit()
+        try:
+            await session.commit()
+        except DB_ERRORS:
+            logger.exception("Could not save agent run")
+            await safe_rollback(session)
+            response.warnings.append(DB_DOWN_WARNING)
+        return response
+
+    async def _run_without_database(
+        self,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        message: str,
+        conversation_id: uuid.UUID | None,
+    ) -> ChatResponse:
+        self._persist = False
+        intent = detect_intent(message)
+        run = AgentRun(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            status=RunStatus.RUNNING.value,
+            steps=[{"type": "input", "intent": intent.value if intent else "off_topic"}],
+            checkpoint={},
+            trace_id=_trace_id(),
+        )
+        conversation = Conversation(id=conversation_id or uuid.uuid4(), user_id=user_id)
+        try:
+            response = await self._execute(session, run, conversation, [], user_id, message, intent)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Agent run without database failed")
+            response = self._response(
+                run,
+                conversation,
+                RunStatus.FAILED,
+                "Не вдалося завершити перевірку. Спробуйте ще раз трохи пізніше.",
+                warnings=[f"Внутрішня помилка: {type(exc).__name__}"],
+            )
+        response.warnings.append(DB_DOWN_WARNING)
+        metrics.record_run_status(response.status.value)
+        metrics.record_cost(self._cost_usd)
         return response
 
     async def _execute(
@@ -267,6 +322,14 @@ class AgentRunner:
             )
 
         if intent is Intent.HISTORY:
+            if not self._persist:
+                return self._response(
+                    run,
+                    conversation,
+                    RunStatus.PARTIAL,
+                    "Історія тимчасово недоступна: база даних не відповідає. "
+                    "Спробуйте трохи пізніше.",
+                )
             return await self._history_response(session, run, conversation, user_id)
 
         if intent is Intent.ADVICE:
@@ -285,7 +348,7 @@ class AgentRunner:
 
         caller = ToolCaller(
             self.hub,
-            session,
+            session if self._persist else None,
             max_calls=self.limits.max_tool_calls,
             deadline=self._deadline,
         )
@@ -495,41 +558,50 @@ class AgentRunner:
         if explanation in EXPLANATION_WARNINGS:
             warnings.append(EXPLANATION_WARNINGS[explanation])
 
-        check = Check(
-            user_id=user_id,
-            conversation_id=conversation.id,
-            kind=collected.kind.value,
-            target_display=collected.target_display,
-            target_hash=collected.target_hash,
-            risk_level=risk.level.value,
-            report=report.model_dump(mode="json"),
-            sources=report.sources,
-        )
-        session.add(check)
-        await session.flush()
-        for signal in risk.signals:
-            session.add(
-                Signal(
-                    check_id=check.id,
-                    signal_id=signal.signal_id,
-                    source=signal.source,
-                    impact=signal.impact.value,
-                    value=signal.value,
+        pending: list[PendingActionOut] = []
+        if self._persist:
+            check = Check(
+                user_id=user_id,
+                conversation_id=conversation.id,
+                kind=collected.kind.value,
+                target_display=collected.target_display,
+                target_hash=collected.target_hash,
+                risk_level=risk.level.value,
+                report=report.model_dump(mode="json"),
+                sources=report.sources,
+            )
+            session.add(check)
+            await session.flush()
+            for signal in risk.signals:
+                session.add(
+                    Signal(
+                        check_id=check.id,
+                        signal_id=signal.signal_id,
+                        source=signal.source,
+                        impact=signal.impact.value,
+                        value=signal.value,
+                    )
                 )
-            )
-        run.check_id = check.id
+            run.check_id = check.id
+            run.checkpoint = {**(run.checkpoint or {}), "check_id": str(check.id)}
 
-        actions: list[PendingAction] = await persist_consents(session, run.id, collected.consents)
-        pending = [
-            PendingActionOut(
-                id=action.id,
-                tool=action.tool,
-                target_display=action.target_display,
-                explanation=action.explanation,
-                expires_at=action.expires_at,
+            actions: list[PendingAction] = await persist_consents(
+                session, run.id, collected.consents
             )
-            for action in actions
-        ]
+            pending = [
+                PendingActionOut(
+                    id=action.id,
+                    tool=action.tool,
+                    target_display=action.target_display,
+                    explanation=action.explanation,
+                    expires_at=action.expires_at,
+                )
+                for action in actions
+            ]
+        elif collected.consents:
+            collected.consents = []
+            finish_status(collected)
+            warnings.append(NO_DB_CONSENT_WARNING)
 
         status = collected.status
         if self._budget_hit or caller.limit_hit:
@@ -559,7 +631,6 @@ class AgentRunner:
         ]
         run.checkpoint = {
             **(run.checkpoint or {}),
-            "check_id": str(check.id),
             "risk": risk.level.value,
             "status": status.value,
         }
@@ -724,12 +795,17 @@ class AgentRunner:
         message: str,
     ) -> Conversation:
         if conversation_id is not None:
-            conversation = await session.get(Conversation, conversation_id)
-            if conversation is None or conversation.user_id != user_id:
-                raise ConversationNotFoundError("Розмову не знайдено")
-            return conversation
+            existing = await session.get(Conversation, conversation_id)
+            if existing is not None:
+                if existing.user_id != user_id:
+                    raise ConversationNotFoundError("Розмову не знайдено")
+                return existing
         title = " ".join(message.strip().split())[:80]
-        conversation = Conversation(user_id=user_id, title=title or "Нова розмова")
+        conversation = Conversation(
+            id=conversation_id or uuid.uuid4(),
+            user_id=user_id,
+            title=title or "Нова розмова",
+        )
         session.add(conversation)
         await session.flush()
         return conversation

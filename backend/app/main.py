@@ -5,9 +5,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from app.api import actions, auth, chat, checks, system
 from app.config import settings
+from app.db.session import DB_ERRORS
 from app.mcp_client.client import mcp_hub
 from app.observability import metrics
 from app.observability.logging import setup_logging, trace_id_var
@@ -62,6 +64,17 @@ async def request_context(
         )
         trace_id_var.reset(token)
 
+
+async def database_unavailable(request: Request, exc: Exception) -> Response:
+    logger.warning("Database unavailable: %s", type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "База даних тимчасово недоступна. Спробуйте трохи пізніше."},
+    )
+
+
+for _error in DB_ERRORS:
+    app.add_exception_handler(_error, database_unavailable)
 
 app.include_router(auth.router)
 app.include_router(chat.router)

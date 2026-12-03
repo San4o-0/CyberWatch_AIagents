@@ -101,7 +101,7 @@ class ToolCaller:
     def __init__(
         self,
         hub: McpHub,
-        session: AsyncSession,
+        session: AsyncSession | None,
         *,
         max_calls: int | None = None,
         deadline: float | None = None,
@@ -180,7 +180,7 @@ class ToolCaller:
         started = time.monotonic()
         service = TOOLS[tool].server
         key = cache_key(service, cache_target or canonical)
-        cached = await get_cached(self.session, key)
+        cached = await get_cached(self.session, key) if self.session is not None else None
         if cached is not None:
             result = ToolResult(ok=True, data={**cached, "cached": True})
             self._seen[seen_key] = result
@@ -196,7 +196,7 @@ class ToolCaller:
 
         result = await self._call_hub(tool, args)
         self.external_calls += 1
-        if result.ok and result.data is not None:
+        if result.ok and result.data is not None and self.session is not None:
             await put_cached(self.session, key, result.data)
         self._seen[seen_key] = result
         self._record(tool, args, result, cached=False, started=started)
@@ -323,7 +323,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
             )
         )
 
-    _finish_status(collected)
+    finish_status(collected)
     return collected
 
 
@@ -370,7 +370,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     collected.evidence["domain_dns"] = dns_data
 
     collected.signals.extend(lookalike_signals(host))
-    _finish_status(collected)
+    finish_status(collected)
     return collected
 
 
@@ -405,7 +405,7 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     )
     collected.signals.extend(hibp_signals(data))
     collected.evidence["hibp_breaches"] = data
-    _finish_status(collected)
+    finish_status(collected)
     return collected
 
 
@@ -467,11 +467,11 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
                     )
                 )
 
-    _finish_status(collected)
+    finish_status(collected)
     return collected
 
 
-def _finish_status(collected: Collected) -> None:
+def finish_status(collected: Collected) -> None:
     collected.sources_answered = _unique(collected.sources_answered)
     collected.sources_failed = _unique(collected.sources_failed)
     collected.warnings = _unique(collected.warnings)
