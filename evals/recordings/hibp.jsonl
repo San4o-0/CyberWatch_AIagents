@@ -1,0 +1,6 @@
+{"id": "h01", "response": {"found": true, "count": 1, "breaches": [{"name": "ExampleBreach", "breach_date": "2024-01-01", "data_classes": ["Email addresses", "Passwords"]}]}}
+{"id": "h02", "response": {"found": true, "count": 1, "breaches": [{"name": "ExampleBreach", "breach_date": "2024-01-01", "data_classes": ["Email addresses", "Passwords"]}]}}
+{"id": "h03", "response": {"found": false, "count": 0, "breaches": []}}
+{"id": "h04", "response": {"found": true, "count": 1, "breaches": [{"name": "ExampleBreach", "breach_date": "2024-01-01", "data_classes": ["Email addresses", "Passwords"]}]}}
+{"id": "h05", "response": {"found": true, "count": 1, "breaches": [{"name": "ExampleBreach", "breach_date": "2024-01-01", "data_classes": ["Email addresses", "Passwords"]}]}}
+{"id": "h06", "response": {"found": false, "count": 0, "breaches": []}}

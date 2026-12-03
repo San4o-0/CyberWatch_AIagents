@@ -1,0 +1,25 @@
+{"id":"i01","message":"Чи безпечно переходити за https://example.com/login?","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i02","message":"Перевір https://privat-bank24.com/verify","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i03","message":"Чи можна довіряти privat-bank24.com?","expected_intent":"domain","expected_services":["virustotal","domain"]}
+{"id":"i04","message":"Перевір домен example.com","expected_intent":"domain","expected_services":["virustotal","domain"]}
+{"id":"i05","message":"Перевір мою пошту test@hibp-integration-tests.com на витоки","expected_intent":"email","expected_services":["hibp"]}
+{"id":"i06","message":"Перевір мою пошту на витоки","expected_intent":"email","expected_services":["hibp"]}
+{"id":"i07","message":"Терміново! Ваш рахунок буде заблоковано. Перейдіть за посиланням https://bad.example/login","expected_intent":"message","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i08","message":"Отримав SMS: «Ваш акаунт видалено, підтвердіть пароль на https://bad.example»","expected_intent":"message","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i09","message":"Я ввів пароль на підозрілому сайті, що робити?","expected_intent":"advice","expected_services":[]}
+{"id":"i10","message":"Як увімкнути двофакторну автентифікацію?","expected_intent":"advice","expected_services":[]}
+{"id":"i11","message":"Покажи мої попередні перевірки","expected_intent":"history","expected_services":[]}
+{"id":"i12","message":"Що я перевіряв раніше?","expected_intent":"history","expected_services":[]}
+{"id":"i13","message":"Перевір hxxp://privat-bank24[.]com/login","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i14","message":"Перевір http://192.168.1.10/admin","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i15","message":"Чи можна довіряти https://münchen.de?","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i16","message":"Перевір пошту USER@HIBP-INTEGRATION-TESTS.COM","expected_intent":"email","expected_services":["hibp"]}
+{"id":"i17","message":"Терміново перейдіть на https://bad.example і https://worse.example, введіть код","expected_intent":"message","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i18","message":"Що робити, якщо з картки вкрали гроші?","expected_intent":"advice","expected_services":[]}
+{"id":"i19","message":"Чи безпечний сайт https://example.com?","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i20","message":"Перевір домен monobank.ua","expected_intent":"domain","expected_services":["virustotal","domain"]}
+{"id":"i21","message":"Ви виграли приз! Терміново оплатіть доставку https://prize.example","expected_intent":"message","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i22","message":"Перевір мою пошту, будь ласка","expected_intent":"email","expected_services":["hibp"]}
+{"id":"i23","message":"Перевір hxxp://example[.]com","expected_intent":"url","expected_services":["virustotal","urlscan","domain"]}
+{"id":"i24","message":"Зламали акаунт, вкрали пароль, що робити?","expected_intent":"advice","expected_services":[]}
+{"id":"i25","message":"Напиши вірш про кота","expected_intent":null,"expected_services":[]}

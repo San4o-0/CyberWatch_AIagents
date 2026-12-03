@@ -21,6 +21,13 @@ jobs:
       - run: ruff format --check .
       - run: mypy app mcp_servers
       - run: pytest
+      - run: pytest -m mcp_live
+      - run: python ../evals/run.py --offline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-eval-results
+          path: results/offline-eval.json
 
   frontend:
     runs-on: ubuntu-latest

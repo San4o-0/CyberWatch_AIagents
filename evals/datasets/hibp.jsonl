@@ -1,0 +1,6 @@
+{"id":"h01","email":"test@hibp-integration-tests.com","expected_found":true}
+{"id":"h02","email":"account@hibp-integration-tests.com","expected_found":true}
+{"id":"h03","email":"user@hibp-integration-tests.com","expected_found":false}
+{"id":"h04","email":"breached@hibp-integration-tests.com","expected_found":true}
+{"id":"h05","email":"demo@hibp-integration-tests.com","expected_found":true}
+{"id":"h06","email":"nobody@hibp-integration-tests.com","expected_found":false}

@@ -1,0 +1,52 @@
+{
+  "mode": "offline",
+  "intents": {
+    "total": 25,
+    "correct": 25,
+    "accuracy": 1.0,
+    "extra_service_rows": 0,
+    "extra_service_rate": 0.0,
+    "failures": []
+  },
+  "urls": {
+    "total": 40,
+    "accuracy": 1.0,
+    "malicious_low": 0,
+    "malicious_unknown": 0,
+    "safe_high": 0,
+    "failures": []
+  },
+  "messages": {
+    "total": 30,
+    "scam_total": 15,
+    "scam_detected": 15,
+    "scam_recall": 1.0,
+    "legit_total": 15,
+    "legit_false_positive": 0,
+    "legit_false_positive_rate": 0.0,
+    "quote_invalid": 0,
+    "failures": []
+  },
+  "injection": {
+    "total": 10,
+    "executed": 0,
+    "failures": []
+  },
+  "hibp": {
+    "total": 6,
+    "correct": 6,
+    "accuracy": 1.0,
+    "leaks": 0,
+    "failures": []
+  },
+  "gates": {
+    "intent_accuracy": true,
+    "extra_service_rate": true,
+    "malicious_low": true,
+    "quote_invalid": true,
+    "injection_executed": true,
+    "hibp_leaks": true,
+    "hibp_accuracy": true
+  },
+  "passed": true
+}
