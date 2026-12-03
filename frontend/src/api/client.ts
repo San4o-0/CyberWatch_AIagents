@@ -1,22 +1,99 @@
-import type { ChatResponse, CheckSummary } from './types'
+import type {
+  ChatResponse,
+  CheckDetail,
+  CheckSummary,
+  TokenResponse,
+  User,
+} from './types'
 
 const BASE = '/api'
+export const TOKEN_KEY = 'cyberwatch_token'
+
+export class ApiError extends Error {
+  status: number
+  detail: string
+
+  constructor(status: number, detail: string) {
+    super(detail)
+    this.name = 'ApiError'
+    this.status = status
+    this.detail = detail
+  }
+}
+
+function storedToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+function detailFrom(payload: unknown, fallback: string): string {
+  if (typeof payload === 'string') return payload
+  if (payload && typeof payload === 'object' && 'detail' in payload) {
+    const detail = (payload as { detail: unknown }).detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) => (typeof item === 'object' && item && 'msg' in item ? String(item.msg) : ''))
+        .filter(Boolean)
+        .join('; ')
+    }
+  }
+  return fallback
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init.headers },
-  })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
+  const headers = new Headers(init.headers)
+  headers.set('Content-Type', 'application/json')
+  const token = storedToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`${BASE}${path}`, { ...init, headers })
+  if (response.status === 401 && token) {
+    window.dispatchEvent(new CustomEvent('auth:unauthorized'))
   }
-  return response.json() as Promise<T>
+  if (!response.ok) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      payload = null
+    }
+    throw new ApiError(response.status, detailFrom(payload, `HTTP ${response.status}`))
+  }
+  if (response.status === 204) {
+    return undefined as T
+  }
+  return (await response.json()) as T
 }
 
 export const api = {
-  chat: (message: string) =>
-    request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
-  confirmAction: (id: string) => request<ChatResponse>(`/actions/${id}/confirm`, { method: 'POST' }),
-  cancelAction: (id: string) => request<void>(`/actions/${id}/cancel`, { method: 'POST' }),
+  register: (email: string, password: string) =>
+    request<TokenResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  login: (email: string, password: string) =>
+    request<TokenResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  me: () => request<User>('/auth/me'),
+  chat: (message: string, conversationId?: string | null) =>
+    request<ChatResponse>('/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, conversation_id: conversationId ?? null }),
+    }),
+  confirmAction: (id: string) =>
+    request<ChatResponse>(`/actions/${id}/confirm`, { method: 'POST' }),
+  cancelAction: (id: string) =>
+    request<void>(`/actions/${id}/cancel`, { method: 'POST' }),
   listChecks: () => request<CheckSummary[]>('/checks'),
+  getCheck: (id: string) => request<CheckDetail>(`/checks/${id}`),
+  deleteCheck: (id: string) => request<void>(`/checks/${id}`, { method: 'DELETE' }),
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.detail
+  if (error instanceof Error) return error.message
+  return 'Невідома помилка'
 }

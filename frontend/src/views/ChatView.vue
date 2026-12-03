@@ -1,12 +1,252 @@
 <script setup lang="ts">
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+
+import { api, errorMessage } from '../api/client'
+import type { ChatResponse, PendingAction, Report, RunStatus, ScanResult } from '../api/types'
 import ConsentCard from '../components/ConsentCard.vue'
 import ReportCard from '../components/ReportCard.vue'
+import ScanResultCard from '../components/ScanResult.vue'
+
+interface ChatMessage {
+  id: number
+  role: 'user' | 'assistant'
+  text: string
+  report?: Report
+  warnings?: string[]
+  scan?: ScanResult
+  status?: RunStatus
+}
+
+const examples = [
+  {
+    label: 'Підозріле посилання',
+    text: 'Чи безпечно переходити за https://privat-bank24.com/login?',
+  },
+  {
+    label: 'Перевірка пошти',
+    text: 'Перевір мою пошту test@hibp-integration-tests.com на витоки',
+  },
+  {
+    label: 'SMS-шахрайство',
+    text: 'Терміново! Ваш рахунок буде заблоковано. Перейдіть за посиланням https://example.com/verify і введіть пароль.',
+  },
+  {
+    label: 'Порада',
+    text: 'Я ввів пароль на підозрілому сайті, що робити?',
+  },
+]
+
+const progressStages = [
+  'Аналізую запит…',
+  'Перевіряю домен і посилання…',
+  'Читаю дані зовнішніх сервісів…',
+  'Формую звіт і поради…',
+]
+
+let nextId = 1
+let progressTimer: ReturnType<typeof setInterval> | undefined
+
+const messages = ref<ChatMessage[]>([])
+const input = ref('')
+const loading = ref(false)
+const error = ref('')
+const conversationId = ref<string | null>(null)
+const pendingActions = ref<PendingAction[]>([])
+const busyAction = ref<string | null>(null)
+const progressStage = ref(0)
+const listRef = ref<HTMLElement | null>(null)
+
+function addMessage(message: Omit<ChatMessage, 'id'>): void {
+  messages.value.push({ id: nextId++, ...message })
+  void nextTick(scrollToBottom)
+}
+
+function scrollToBottom(): void {
+  const element = listRef.value
+  if (element) element.scrollTop = element.scrollHeight
+}
+
+function startProgress(): void {
+  progressStage.value = 0
+  progressTimer = setInterval(() => {
+    progressStage.value = Math.min(progressStage.value + 1, progressStages.length - 1)
+  }, 3000)
+}
+
+function stopProgress(): void {
+  if (progressTimer) clearInterval(progressTimer)
+  progressTimer = undefined
+}
+
+function applyResponse(response: ChatResponse): void {
+  conversationId.value = response.conversation_id
+  pendingActions.value = response.pending_actions
+  addMessage({
+    role: 'assistant',
+    text: response.reply,
+    report: response.report ?? undefined,
+    warnings: response.warnings,
+    scan: response.scan_result ?? undefined,
+    status: response.status,
+  })
+}
+
+async function send(text?: string): Promise<void> {
+  const content = (text ?? input.value).trim()
+  if (!content || loading.value) return
+  error.value = ''
+  input.value = ''
+  pendingActions.value = []
+  addMessage({ role: 'user', text: content })
+  loading.value = true
+  startProgress()
+  try {
+    const response = await api.chat(content, conversationId.value)
+    applyResponse(response)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    loading.value = false
+    stopProgress()
+  }
+}
+
+async function confirmAction(id: string): Promise<void> {
+  if (busyAction.value) return
+  busyAction.value = id
+  error.value = ''
+  try {
+    const response = await api.confirmAction(id)
+    applyResponse(response)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    busyAction.value = null
+  }
+}
+
+async function cancelAction(id: string): Promise<void> {
+  if (busyAction.value) return
+  busyAction.value = id
+  error.value = ''
+  try {
+    await api.cancelAction(id)
+    pendingActions.value = pendingActions.value.filter((action) => action.id !== id)
+    addMessage({ role: 'assistant', text: 'Дію скасовано. Посилання не надсилалося.' })
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    busyAction.value = null
+  }
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void send()
+  }
+}
+
+function formatTime(): string {
+  return new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
+}
+
+onMounted(() => {
+  addMessage({
+    role: 'assistant',
+    text: 'Вітаю! Надішліть посилання, домен, адресу пошти або текст підозрілого повідомлення. Я перевірю доступні джерела й поясню результат простими словами.',
+  })
+})
+
+onUnmounted(stopProgress)
 </script>
 
 <template>
-  <section>
-    <h1>Перевірка посилання, сайту, пошти чи повідомлення</h1>
-    <ReportCard :report="null" />
-    <ConsentCard :action="null" />
+  <section class="chat-layout">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Перевірка кіберзагроз</p>
+        <h1>Чим можу допомогти?</h1>
+        <p class="muted">
+          Посилання, сайт, домен, пошта у витоках або підозріле повідомлення. Нове сканування —
+          лише після вашої згоди.
+        </p>
+      </div>
+    </header>
+
+    <div ref="listRef" class="chat-log" aria-live="polite">
+      <article
+        v-for="message in messages"
+        :key="message.id"
+        class="message"
+        :class="message.role"
+      >
+        <div class="message-bubble">
+          <p class="message-text">{{ message.text }}</p>
+          <ul v-if="message.warnings?.length" class="warning-list">
+            <li v-for="(warning, index) in message.warnings" :key="index">{{ warning }}</li>
+          </ul>
+        </div>
+        <ReportCard v-if="message.report" :report="message.report" />
+        <ScanResultCard v-if="message.scan" :scan="message.scan" />
+        <span class="message-time">{{ formatTime() }}</span>
+      </article>
+
+      <article v-if="loading" class="message assistant">
+        <div class="message-bubble progress-bubble">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <p>{{ progressStages[progressStage] }}</p>
+            <div class="progress-track"><span :style="{ width: `${(progressStage + 1) * 25}%` }"></span></div>
+            <p class="muted small">Зазвичай це займає до 15 секунд, зі скануванням — до 90.</p>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div v-if="pendingActions.length" class="consent-stack">
+      <ConsentCard
+        v-for="action in pendingActions"
+        :key="action.id"
+        :action="action"
+        :busy="busyAction === action.id"
+        @confirm="confirmAction"
+        @cancel="cancelAction"
+      />
+    </div>
+
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+
+    <div class="examples no-print">
+      <button
+        v-for="example in examples"
+        :key="example.label"
+        class="example-chip"
+        type="button"
+        :disabled="loading"
+        @click="send(example.text)"
+      >
+        {{ example.label }}
+      </button>
+    </div>
+
+    <form class="composer" @submit.prevent="send()">
+      <label class="sr-only" for="chat-input">Повідомлення</label>
+      <textarea
+        id="chat-input"
+        v-model="input"
+        rows="2"
+        maxlength="8000"
+        placeholder="Вставте посилання, текст SMS або поставте питання…"
+        :disabled="loading"
+        @keydown="handleKeydown"
+      ></textarea>
+      <button class="primary-button send-button" type="submit" :disabled="loading || !input.trim()">
+        {{ loading ? 'Перевіряю…' : 'Надіслати' }}
+      </button>
+    </form>
+    <p class="muted small composer-hint">
+      Enter — надіслати, Shift+Enter — новий рядок. Не вводьте справжні паролі та коди.
+    </p>
   </section>
 </template>
