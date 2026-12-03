@@ -20,6 +20,8 @@ from app.db.session import get_session
 from app.main import app
 
 settings.mcp_autostart = False
+settings.openai_api_key = None
+settings.openai_base_url = None
 
 
 @pytest.fixture
