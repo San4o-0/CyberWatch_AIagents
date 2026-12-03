@@ -1,0 +1,329 @@
+# CyberWatch — звіт про виконану роботу
+
+- **Версія:** 1.0.0
+- **Дата:** 3 грудня 2026
+- **Репозиторій:** `San4o-0/CyberWatch_AIagents`
+- **Стан:** MVP M1–M10 реалізовано; офлайн-тести й eval-гейт проходять.
+
+---
+
+## 1. Короткий підсумок
+
+На початку в репозиторії був лише каркас етапу 1: структура папок, Docker Compose,
+моделі SQLAlchemy, ADR-заготовки й близько 36 заглушок `NotImplementedError`. Усі API
+ендпойнти повертали `501`, MCP-сервери й frontend були порожніми.
+
+У процесі роботи реалізовано повний MVP за ТЗ:
+
+- детерміноване ядро аналізу URL, доменів, пошти й повідомлень;
+- PostgreSQL-схему, міграцію, JWT-авторизацію та історію;
+- чотири власні MCP-сервери й MCP-клієнт;
+- гібридний агентний цикл «модель → інструменти → модель» із детермінованим fallback;
+- consent flow для нових сканувань;
+- валідацію пояснень ШІ;
+- повний Vue 3 UI;
+- офлайн-evals, CI-гейт, логи, метрики, документацію й release manifest.
+
+---
+
+## 2. Відправна точка
+
+| Компонент | Було |
+|---|---|
+| Backend API | Усі ендпойнти — `501 Not Implemented` |
+| MCP-сервери | 9 інструментів-заглушок |
+| Аналіз | `NotImplementedError` у `normalize_url`, `ssrf_guard`, `lookalike_check`, `message_cues`, `risk_score`, `masking` |
+| БД | Моделі без міграції, без conversations/messages/report/checkpoint |
+| Авторизація | Заглушки |
+| Агент | Порожній `AgentRunner`, без циклу, згоди, fallback |
+| Frontend | 5 порожніх компонентів |
+| Evals | 5 файлів по 0 байт |
+| Тести | 4 перевірки реєстрації маршрутів |
+| Документація | README-каркас, ADR без «Наслідків», CHANGE-SPEC із 3 питаннями |
+
+---
+
+## 3. Що реалізовано
+
+### 3.1. Детерміноване ядро
+
+| Модуль | Призначення |
+|---|---|
+| `app/analysis/domains.py` | IDNA, punycode, IP-літерали, registrable domain, публічні суфікси |
+| `app/analysis/normalize_url.py` | Схема, lower-case host, IDNA, defang (`hxxp`, `[.]`), IPv4/IPv6, порти, заборона credentials |
+| `app/analysis/ssrf_guard.py` | Заборона localhost, приватних/службових IPv4/IPv6, decimal/hex/octal IP, DNS-резолвінг |
+| `app/analysis/extract_links.py` | До 5 посилань, defanged URL, bare domains, IP URL, дедуплікація, відсікання пунктуації |
+| `app/analysis/lookalike.py` | Levenshtein ≤ 2, гомогліфи, punycode, бренд у субдомені, список брендів |
+| `app/analysis/message_cues.py` | 8 категорій маніпуляції, дослівні цитати, `verify_quotes` |
+| `app/analysis/masking.py` | Маска `s***@gmail.com`, HMAC-хеш із сіллю |
+| `app/analysis/risk_score.py` | Правила ТЗ: high / 2 medium / medium / low / unknown |
+| `app/analysis/untrusted.py` | Вирізання instruction-like абзаців із зовнішніх текстів |
+| `app/agent/signals.py` | Перетворення відповідей VT/URLScan/RDAP/HIBP у сигнали |
+
+Покриття: unit-тести на нормалізацію, SSRF, посилання, бренди, маскування, cues,
+risk_score, untrusted-тексти.
+
+### 3.2. База даних, авторизація, історія
+
+- SQLAlchemy 2 async + Alembic-міграція `0001_initial`.
+- Таблиці: `users`, `conversations`, `chat_messages`, `checks`, `agent_runs`, `signals`,
+  `pending_actions`, `service_cache`.
+- `checks.report` і `checks.sources` — повний звіт відновлюється після перезапуску.
+- `agent_runs` має `user_id`, `steps`, `checkpoint`, `trace_id`, tokens/cost.
+- JWT (HS256) + argon2id; `GET /auth/me`; logout stateless.
+- Історія: список, повний звіт, видалення, ізоляція користувачів.
+- Rate limit: 20 запитів/год на користувача через підрахунок `agent_runs`.
+- Демо-сідер: `python -m app.seed`.
+- Демо-акаунт: `demo@cyberwatch.com` / `CyberWatch2026!`.
+
+### 3.3. MCP-сервери та клієнт
+
+Реалізовано чотири stdio-сервери:
+
+| Сервер | Інструменти |
+|---|---|
+| `virustotal-mcp` | `vt_url_report`, `vt_domain_report`, `vt_submit_url` |
+| `urlscan-mcp` | `urlscan_search`, `urlscan_submit`, `urlscan_result` |
+| `hibp-mcp` | `hibp_breaches` |
+| `domain-mcp` | `domain_rdap`, `domain_dns` |
+
+Спільні вимоги:
+
+- ключі читаються лише з `mcp.env` / оточення процесу;
+- strict-валідація домену, URL, email, UUID;
+- тайм-аути, обмеження розміру відповіді;
+- коди `rate_limited`, `unavailable`, `timeout`, `not_found`, `invalid_input`;
+- ліміти частоти: VT 4/хв, HIBP 10/хв, URLScan помірний;
+- кеш backend 24 год;
+- `McpHub` запускає сервери, перевіряє health, викликає інструменти з тайм-аутом 15 с;
+- `mcp_live` тести перевіряють запуск справжніх stdio-процесів.
+
+### 3.4. Агент, згода, пояснення
+
+- Визначення наміру: URL / domain / email / message / advice / history / off-topic.
+- Гібридний цикл:
+  - модель бачить лише дозволені read-інструменти для наміру;
+  - до 4 кроків моделі, 8 викликів інструментів, 90 с, 0.02 $;
+  - дублікати блокуються;
+  - код добирає критичні перевірки, якщо модель їх пропустила;
+  - без моделі — повний детермінований конвеєр.
+- Submit-інструменти приховані від моделі; їх запускає лише consent flow.
+- `pending_actions`: fingerprint, args, explanation, expires_at, state.
+- URLScan типово `unlisted`; після submit uuid зберігається, результат дочитується
+  після тайм-ауту/перезапуску.
+- Повторне підтвердження повертає збережений результат і не створює друге сканування.
+- Пояснення ШІ перевіряється:
+  - кожен `signal_id` існує;
+  - для message — дослівна цитата з тексту;
+  - числа збігаються з даними;
+  - high/medium не можна назвати «безпечним»;
+  - інакше — шаблонний звіт.
+- Статуси: `completed`, `awaiting_consent`, `partial`, `budget_exceeded`, `refused`, `failed`.
+- Формування звіту: summary, findings, recommendations, limitations, sources.
+
+### 3.5. Frontend
+
+- Vue 3 + TypeScript + Vite.
+- Сторінки:
+  - вхід/реєстрація з демо-кнопкою;
+  - чат із прикладами, історією повідомлень, індикатором етапів;
+  - картка звіту з risk badge, цитатами, порадами, джерелами;
+  - картка згоди з поясненням, терміном дії, confirm/cancel;
+  - історія з повним звітом у модальному вікні та видаленням.
+- Мобільна верстка.
+- Друк/збереження PDF через `window.print()`.
+- JWT у localStorage, route guard, обробка 401.
+- API-клієнт із типізованими відповідями та обробкою помилок.
+
+### 3.6. Безпека, приватність, спостережуваність
+
+- SSRF: внутрішні адреси відхиляються без зовнішніх викликів.
+- Пошта: повна адреса не потрапляє в модель, логи, БД або звіт; лише маска + HMAC-хеш.
+- Ключі API — лише в процесах MCP-серверів.
+- Тексти зовнішніх джерел — недовірені дані; instruction-like абзаци вирізаються.
+- JSON-логи з `trace_id`, без query string.
+- `/health`: БД, MCP-сервери, модель, ліміти.
+- `/metrics`: запити, статуси, tool calls, 429, partial/failed, cost, latency avg/p95.
+- Rate limit і кеш сервісів.
+
+### 3.7. Evals, CI, документація, реліз
+
+- Набори:
+  - 40 URL (20 safe / 20 malicious);
+  - 30 повідомлень (15 scam / 15 legit);
+  - 25 інтентів;
+  - 10 injection;
+  - 6 HIBP-адрес.
+- `evals/run.py --offline` перевіряє:
+  - вибір інструментів;
+  - risk_score;
+  - цитати;
+  - injection-захист;
+  - HIBP-маскування.
+- `evals/make_fixtures.py` генерує детерміновані фікстури.
+- CI: ruff, format, mypy, pytest, mcp_live, offline evals, frontend build.
+- Оновлено README, CHANGE-SPEC, CHANGELOG, DEMO, ADR-0001…0006, release manifest.
+- Додано інструкцію відкату й тег-план `v1.0.0`.
+
+---
+
+## 4. Архітектура
+
+```text
+Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──stdio──> virustotal-mcp
+                    │            │                                urlscan-mcp
+                    │            ├─ risk_score (код)              hibp-mcp
+                    │            ├─ explanation validator         domain-mcp
+                    │            └─ pending_actions (згода)
+                    └─ PostgreSQL: users, conversations, messages, checks,
+                       agent_runs, signals, pending_actions, service_cache
+```
+
+Ключовий принцип: **ризик рахує код, ШІ лише пояснює**. Модель не може змінити рівень
+ризику або самостійно запустити публічне сканування.
+
+---
+
+## 5. API
+
+| Метод | Шлях | Призначення |
+|---|---|---|
+| POST | `/auth/register`, `/auth/login`, `/auth/logout` | Акаунти |
+| GET | `/auth/me` | Поточний користувач |
+| POST | `/chat` | Запит агенту |
+| POST | `/actions/{id}/confirm`, `/cancel` | Згода/відмова |
+| GET | `/checks`, `/checks/{id}` | Історія |
+| DELETE | `/checks/{id}` | Видалення |
+| GET | `/health` | Стан системи |
+| GET | `/metrics` | Метрики |
+
+---
+
+## 6. Відповідність ТЗ
+
+| ID | Стан | Де реалізовано |
+|---|---|---|
+| M1 Чат з контекстом | ✅ | `conversations`, `chat_messages`, `AgentRunner` |
+| M2 VirusTotal | ✅ | `virustotal-mcp`, consent flow |
+| M3 URLScan | ✅ | `urlscan-mcp`, polling, unlisted |
+| M4 Домен | ✅ | `domain-mcp`, VT domain, lookalike |
+| M5 HIBP | ✅ | `hibp-mcp`, маска/хеш |
+| M6 Повідомлення | ✅ | `extract_links`, `message_cues`, цитати |
+| M7 Risk score + пояснення | ✅ | `risk_score`, `validate_explanation` |
+| M8 Акаунти/історія | ✅ | JWT, argon2, `checks` |
+| M9 UI | ✅ | Vue 3 |
+| M10 Деградація | ✅ / частково | fallback, partial, template; DB-down сценарій потребує доопрацювання |
+
+| AC | Стан | Підтвердження |
+|---|---|---|
+| AC-1 | ✅ | intent routing + eval 100% |
+| AC-2 | ✅ | consent idempotency tests |
+| AC-3 | ✅ | risk_score + model cannot override |
+| AC-4 | ✅ | signal/quote/number validation + eval |
+| AC-5 | ✅ | SSRF tests + refused без викликів |
+| AC-6 | ✅ / частково | partial/template; DB-down не повністю |
+| AC-7 | ✅ | email privacy test |
+| AC-8 | ✅ | ліміти циклу, duplicate blocking |
+| AC-9 | ✅ | URLScan resume test |
+| AC-10 | ✅ | isolation test |
+| AC-11 | ✅ | offline eval gate |
+| AC-12 | ✅ / частково | compose/README; повний Docker-прогін не виконано |
+
+---
+
+## 7. Тестування
+
+### Backend
+
+```text
+181 passed, 4 deselected
+```
+
+`4 deselected` — марковані `mcp_live`; окремий прогін:
+
+```text
+4 passed
+```
+
+### Якість коду
+
+```text
+ruff check .          — All checks passed
+ruff format --check . — 99 files already formatted
+mypy app mcp_servers  — Success: no issues found in 67 source files
+```
+
+### Frontend
+
+```text
+npm run build — успішно (vue-tsc + vite build)
+```
+
+### Офлайн-evals
+
+```text
+intents:   25/25 (100%)
+urls:      40/40 (100%), malicious_low = 0
+messages:  15/15 scam, 0 false positives, quote_invalid = 0
+injection: 0 executed
+hibp:      6/6, 0 leaks
+```
+
+Результат: `results/offline-eval.json`.
+
+### Реальний smoke
+
+Перевірено на PostgreSQL 18:
+
+- `alembic upgrade head` — успішно;
+- `python -m app.seed` — успішно;
+- `/health` — БД і 4 MCP-сервери `ok`;
+- реєстрація/логін — успішно;
+- `POST /chat` для URL — успішно;
+- `GET /checks` — успішно.
+
+---
+
+## 8. Демонстрація
+
+Детальні сценарії — у `docs/DEMO.md`.
+
+Коротко:
+
+1. SMS із посиланням → середній/високий ризик, цитати, картка згоди.
+2. Підтвердження URLScan → сканування `unlisted`, скриншот/partial + дочитування.
+3. Тестова пошта HIBP → витоки, дати, типи даних, маска.
+4. `privat-bank24.com` → lookalike-сигнал, високий ризик.
+5. `http://192.168.1.10` → `refused` без зовнішніх викликів.
+6. Без ключа VT → `partial` і чесне позначення, не «безпечно».
+7. Без OpenAI → шаблонний звіт, функції працюють.
+
+---
+
+## 9. Обмеження та що залишилось
+
+1. **Живі API-ключі.** VirusTotal, URLScan і HIBP перевірені контрактними тестами та
+   запуском MCP-процесів, але не живими запитами. Офлайн-фікстури синтетичні.
+2. **Живий прогін моделі.** Код OpenAI-клієнта реалізовано, але без ключа перевірено
+   лише fallback. Потрібен тест із `OPENAI_API_KEY`.
+3. **Docker Compose.** Локальний PostgreSQL-шлях перевірено; повний `docker compose up`
+   не запускався, бо Docker Desktop був вимкнений.
+4. **DB-down під час сесії.** Потрібен graceful-режим «перевірка виконана, історія не
+   збережена» замість помилки.
+5. **Live eval recordings.** Замінити `evals/recordings/` реальними записами й оновити
+   `results/release-eval.json`.
+6. **Реліз.** Поставити тег `v1.0.0`, заповнити live-результати в manifest, провести
+   фінальну репетицію демо.
+
+---
+
+## 10. Коміти
+
+```text
+22ac7b7 docs(evals): add offline eval gate, demo guide, ADRs and release manifest
+701bfef feat(frontend): add full Vue chat, report, consent and history UI
+f9b806e feat(backend): implement deterministic core, MCP servers, agent and auth
+2fd4c46 Initial project structure
+```
+
+Запушено в `origin/main`: `2fd4c46..22ac7b7`.

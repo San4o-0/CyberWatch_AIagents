@@ -1,0 +1,24 @@
+﻿{
+  "name": "CyberWatch",
+  "version": "1.0.0",
+  "release_date": "2026-12-03",
+  "git_tag": "v1.0.0",
+  "ai_model": {
+    "provider": "OpenAI-compatible",
+    "model": "gpt-4o-mini",
+    "configurable_via": "OPENAI_MODEL",
+    "fallback": "deterministic template report without AI"
+  },
+  "prompt_version": "1.0.0",
+  "database_migration": "0001_initial",
+  "eval_results": {
+    "offline": "results/offline-eval.json",
+    "offline_status": "passed",
+    "offline_note": "Synthetic fixtures; replace with live recordings before release.",
+    "live": "results/release-eval.json",
+    "live_status": "pending API keys"
+  },
+  "demo_account": "demo@cyberwatch.com",
+  "rollback": "git checkout v1.0.0 && docker compose up --build -d; restore DB dump if migrations are incompatible"
+}
+
