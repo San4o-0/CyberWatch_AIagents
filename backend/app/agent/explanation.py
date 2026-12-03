@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from app.agent.signals import numbers_in
+from app.analysis.abuse import contains_profanity
 from app.analysis.message_cues import CUE_LABELS
 from app.analysis.risk_score import Impact, RiskResult, RiskSignal
 from app.enums import CheckKind, RiskLevel
@@ -231,6 +232,8 @@ def validate_explanation(
         [summary, limitations, *recommendations, *(finding.text for finding in findings)]
     )
     if not _numbers_match(all_text, signals):
+        return None
+    if contains_profanity(all_text):
         return None
 
     lowered = summary.lower()

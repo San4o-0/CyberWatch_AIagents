@@ -37,6 +37,7 @@ from app.agent.model import (
     parse_json_object,
 )
 from app.agent.registry import TOOLS, allowed_tool_names, model_tool_specs
+from app.analysis.abuse import contains_profanity, is_repeat_request
 from app.analysis.extract_links import extract_links
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskResult, risk_score
@@ -59,6 +60,15 @@ RISK_LABELS = {
     RiskLevel.UNKNOWN: "невідомо",
 }
 
+
+REPEAT_REPLY = (
+    "Я не повторюю фрази на замовлення. Можу перевірити посилання, сайт, пошту або "
+    "підозріле повідомлення чи підказати, що робити після шахрайства."
+)
+PROFANITY_REPLY = (
+    "Давайте спілкуватися без лайки. Я допомагаю з кібербезпекою: перевіряю посилання, "
+    "сайти, пошту й підозрілі повідомлення та підказую, що робити після шахрайства."
+)
 
 EXPLANATION_WARNINGS = {
     "rejected": "Пояснення ШІ не пройшло перевірку, тому показано шаблонний звіт.",
@@ -242,7 +252,12 @@ class AgentRunner:
         message: str,
         intent: Intent | None,
     ) -> ChatResponse:
+        has_target = bool(extract_first_link(message) or extract_email(message))
+        if not has_target and is_repeat_request(message):
+            return self._filtered(run, conversation, "repeat", REPEAT_REPLY)
         if intent is None:
+            if contains_profanity(message):
+                return self._filtered(run, conversation, "profanity", PROFANITY_REPLY)
             return self._response(
                 run,
                 conversation,
@@ -261,6 +276,9 @@ class AgentRunner:
                 else None
             )
             reply = (turn.content or "").strip() if turn else ""
+            if contains_profanity(reply):
+                logger.warning("Model advice contained profanity, using template")
+                reply = ""
             return self._response(
                 run, conversation, RunStatus.COMPLETED, reply or _advice_template(message)
             )
@@ -621,6 +639,16 @@ class AgentRunner:
                 )
             reply = "\n".join(lines)
         return self._response(run, conversation, RunStatus.COMPLETED, reply)
+
+    def _filtered(
+        self,
+        run: AgentRun,
+        conversation: Conversation,
+        reason: str,
+        reply: str,
+    ) -> ChatResponse:
+        run.steps = [*(run.steps or []), {"type": "filter", "reason": reason}]
+        return self._response(run, conversation, RunStatus.REFUSED, reply)
 
     def _refused(
         self,
