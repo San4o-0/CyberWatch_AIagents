@@ -31,6 +31,7 @@ export interface PendingAction {
   target_display: string
   explanation: string
   expires_at: string | null
+  state?: 'pending' | 'polling'
 }
 
 export interface ScanResult {

@@ -38,6 +38,7 @@ def _pending_out(action: PendingAction) -> PendingActionOut:
         target_display=action.target_display,
         explanation=action.explanation,
         expires_at=action.expires_at,
+        state=action.state,
     )
 
 
@@ -54,7 +55,7 @@ async def _remaining_actions(session: AsyncSession, run_id: uuid.UUID) -> list[P
     result = await session.scalars(
         select(PendingAction).where(
             PendingAction.run_id == run_id,
-            PendingAction.state == ActionState.PENDING.value,
+            PendingAction.state.in_([ActionState.PENDING.value, ActionState.POLLING.value]),
         )
     )
     return list(result)

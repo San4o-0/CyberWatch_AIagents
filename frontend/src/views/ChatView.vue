@@ -130,9 +130,17 @@ async function cancelAction(id: string): Promise<void> {
   busyAction.value = id
   error.value = ''
   try {
+    const wasPolling = pendingActions.value.some(
+      (action) => action.id === id && action.state === 'polling',
+    )
     await api.cancelAction(id)
     pendingActions.value = pendingActions.value.filter((action) => action.id !== id)
-    addMessage({ role: 'assistant', text: 'Дію скасовано. Посилання не надсилалося.' })
+    addMessage({
+      role: 'assistant',
+      text: wasPolling
+        ? 'Добре, не чекаю на результат. Посилання вже було надіслано на сканування, але до звіту результат не додано.'
+        : 'Дію скасовано. Посилання не надсилалося.',
+    })
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {

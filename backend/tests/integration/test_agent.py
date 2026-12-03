@@ -185,6 +185,9 @@ async def test_urlscan_resume_after_timeout(
     stored = await db_session.get(PendingAction, action.id)
     assert stored is not None
     assert stored.args.get("uuid") == "22222222-2222-2222-2222-222222222222"
+    polling = [item for item in first.pending_actions if item.id == action.id]
+    assert len(polling) == 1
+    assert polling[0].state == "polling"
 
     monkeypatch.setattr(settings, "urlscan_poll_timeout_s", 30)
     resumed = await confirm_pending_action(db_session, action.id, user.id, hub=hub)

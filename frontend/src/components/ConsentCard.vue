@@ -10,8 +10,10 @@ const toolName = computed(() =>
   props.action.tool === 'urlscan_submit' ? 'URLScan' : 'VirusTotal',
 )
 
+const polling = computed(() => props.action.state === 'polling')
+
 const expires = computed(() => {
-  if (!props.action.expires_at) return ''
+  if (polling.value || !props.action.expires_at) return ''
   try {
     return new Date(props.action.expires_at).toLocaleString('uk-UA', {
       day: '2-digit',
@@ -28,15 +30,19 @@ const expires = computed(() => {
 <template>
   <article class="consent-card">
     <header class="consent-head">
-      <span class="consent-icon" aria-hidden="true">!</span>
+      <span class="consent-icon" aria-hidden="true">{{ polling ? '…' : '!' }}</span>
       <div>
-        <p class="eyebrow">Потрібна ваша згода</p>
-        <h3>Відправити посилання на сканування?</h3>
+        <p class="eyebrow">{{ polling ? 'Сканування ще триває' : 'Потрібна ваша згода' }}</p>
+        <h3>{{ polling ? 'Результат ще не готовий' : 'Відправити посилання на сканування?' }}</h3>
       </div>
     </header>
 
     <p class="consent-target">{{ action.target_display }}</p>
-    <p class="consent-explanation">{{ action.explanation }}</p>
+    <p v-if="polling" class="consent-explanation">
+      {{ toolName }} ще обробляє посилання. Ідентифікатор сканування збережено, тому
+      дочитування не запускає нове сканування.
+    </p>
+    <p v-else class="consent-explanation">{{ action.explanation }}</p>
 
     <dl class="consent-meta">
       <div>
@@ -56,7 +62,8 @@ const expires = computed(() => {
         :disabled="busy"
         @click="$emit('confirm', action.id)"
       >
-        {{ busy ? 'Виконую…' : 'Підтвердити' }}
+        <template v-if="busy">{{ polling ? 'Дочитую…' : 'Виконую…' }}</template>
+        <template v-else>{{ polling ? 'Дочитати результат' : 'Підтвердити' }}</template>
       </button>
       <button
         class="secondary-button"
@@ -64,10 +71,10 @@ const expires = computed(() => {
         :disabled="busy"
         @click="$emit('cancel', action.id)"
       >
-        Скасувати
+        {{ polling ? 'Не чекати' : 'Скасувати' }}
       </button>
     </div>
-    <p class="muted small">
+    <p v-if="!polling" class="muted small">
       Без підтвердження посилання не надсилається. Повторне підтвердження не створює друге
       сканування.
     </p>

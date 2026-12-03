@@ -33,6 +33,7 @@ class PendingActionOut(BaseModel):
     target_display: str
     explanation: str
     expires_at: datetime | None = None
+    state: str = "pending"
 
 
 class ChatResponse(BaseModel):
