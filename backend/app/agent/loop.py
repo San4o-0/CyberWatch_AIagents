@@ -19,16 +19,21 @@ from app.agent.collection import (
     collect_email,
     collect_message,
     collect_url,
-    collected_from_invocations,
+    merge_model_extras,
     persist_consents,
 )
 from app.agent.explanation import template_report, validate_explanation
 from app.agent.intent import detect_intent, extract_email, extract_first_link
 from app.agent.limits import RunLimits
-from app.agent.model import SYSTEM_PROMPT, ModelClient, ModelTurn, model_client
+from app.agent.model import (
+    SYSTEM_PROMPT,
+    ModelClient,
+    ModelToolCall,
+    ModelTurn,
+    model_client,
+)
 from app.agent.registry import TOOLS, allowed_tool_names, model_tool_specs
 from app.analysis.extract_links import extract_links
-from app.analysis.message_cues import detect_cues
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskResult, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
@@ -84,12 +89,6 @@ def _tool_message(call_id: str, result: Any, ok: bool, error: str | None) -> dic
         "tool_call_id": call_id,
         "content": json.dumps(payload, ensure_ascii=False, default=str),
     }
-
-
-def _masked_args(tool: str, args: dict[str, Any]) -> dict[str, Any]:
-    if tool == "hibp_breaches":
-        return {"email": "***"}
-    return {key: value for key, value in args.items() if key not in {"email"}}
 
 
 def _advice_template(message: str) -> str:
@@ -248,6 +247,8 @@ class AgentRunner:
                 reply = _advice_template(message)
             return self._response(run, conversation, RunStatus.COMPLETED, reply)
 
+        caller = ToolCaller(self.hub, session)
+
         if intent is Intent.EMAIL:
             email = extract_email(message)
             if email is None:
@@ -258,111 +259,63 @@ class AgentRunner:
                     "Напишіть, будь ласка, адресу пошти, яку треба перевірити. "
                     "Я не показую її в звіті та не передаю моделі ШІ.",
                 )
-            collected = await collect_email(email, ToolCaller(self.hub, session))
-            return await self._finish_collection(session, run, conversation, user_id, collected)
-
-        if intent is Intent.URL:
-            link = extract_first_link(message)
-            if link is None:
-                return self._response(
-                    run,
-                    conversation,
-                    RunStatus.REFUSED,
-                    "Не бачу посилання в запиті. Додайте URL, наприклад https://example.com.",
-                )
             try:
-                normalized = await self._ensure_target(link)
-            except (InvalidTargetError, RefusedError) as exc:
+                collected = await collect_email(email, caller)
+            except InvalidTargetError as exc:
                 return self._refused(run, conversation, str(exc))
-            url_collected = await self._collect_with_model(
-                session,
-                intent,
-                normalized.url,
-                message,
-                history,
-                run,
-                tool_target=normalized.url,
-            )
-            if url_collected is None:
-                try:
-                    url_collected = await collect_url(normalized.url, ToolCaller(self.hub, session))
-                except (InvalidTargetError, RefusedError) as exc:
-                    return self._refused(run, conversation, str(exc))
-            return await self._finish_collection(session, run, conversation, user_id, url_collected)
-
-        if intent is Intent.DOMAIN:
-            link = extract_first_link(message)
-            if link is None:
-                return self._response(
-                    run,
-                    conversation,
-                    RunStatus.REFUSED,
-                    "Не бачу домену в запиті. Напишіть, наприклад, example.com.",
-                )
-            try:
-                normalized = await self._ensure_target(link)
-            except (InvalidTargetError, RefusedError) as exc:
-                return self._refused(run, conversation, str(exc))
-            host = normalized.host
-            domain_collected = await self._collect_with_model(
-                session,
-                intent,
-                host,
-                message,
-                history,
-                run,
-                tool_target=host,
-            )
-            if domain_collected is None:
-                try:
-                    domain_collected = await collect_domain(host, ToolCaller(self.hub, session))
-                except (InvalidTargetError, RefusedError) as exc:
-                    return self._refused(run, conversation, str(exc))
             return await self._finish_collection(
-                session, run, conversation, user_id, domain_collected
+                session, run, conversation, user_id, collected, caller
             )
 
         if intent is Intent.MESSAGE:
-            message_collected = await self._collect_with_model(
-                session,
-                intent,
-                message,
-                message,
-                history,
-                run,
-                tool_target=message,
-            )
-            if message_collected is None:
-                message_collected = await collect_message(message, ToolCaller(self.hub, session))
+            await self._model_tools(intent, message, history, run, caller, target=message)
+            collected = await collect_message(message, caller)
+            merge_model_extras(collected, caller)
             return await self._finish_collection(
-                session, run, conversation, user_id, message_collected
+                session, run, conversation, user_id, collected, caller
             )
 
-        return self._response(
-            run,
-            conversation,
-            RunStatus.REFUSED,
-            "Не вдалося визначити, що саме перевірити. Опишіть ситуацію або додайте посилання.",
-        )
+        link = extract_first_link(message)
+        if link is None:
+            hint = (
+                "Не бачу посилання в запиті. Додайте URL, наприклад https://example.com."
+                if intent is Intent.URL
+                else "Не бачу домену в запиті. Напишіть, наприклад, example.com."
+            )
+            return self._response(run, conversation, RunStatus.REFUSED, hint)
+        try:
+            normalized = await self._ensure_target(link)
+            if intent is Intent.URL:
+                await self._model_tools(
+                    intent, message, history, run, caller, target=normalized.url
+                )
+                collected = await collect_url(normalized.url, caller)
+            else:
+                await self._model_tools(
+                    intent, message, history, run, caller, target=normalized.host
+                )
+                collected = await collect_domain(normalized.host, caller)
+        except (InvalidTargetError, RefusedError) as exc:
+            return self._refused(run, conversation, str(exc))
+        merge_model_extras(collected, caller)
+        return await self._finish_collection(session, run, conversation, user_id, collected, caller)
 
-    async def _collect_with_model(
+    async def _model_tools(
         self,
-        session: AsyncSession,
         intent: Intent,
-        target: str,
         message: str,
         history: list[dict[str, str]],
         run: AgentRun,
+        caller: ToolCaller,
         *,
-        tool_target: str,
-    ) -> Collected | None:
+        target: str,
+    ) -> None:
         if not self.model.available:
-            return None
+            return
         tools = model_tool_specs(intent)
         if not tools:
-            return None
+            return
 
-        caller = ToolCaller(self.hub, session)
         if intent is Intent.MESSAGE:
             links = extract_links(message)
             target_hint = (
@@ -370,7 +323,7 @@ class AgentRunner:
                 f"Посилання: {', '.join(links) if links else 'немає'}."
             )
         else:
-            target_hint = f"Ціль перевірки: {tool_target}."
+            target_hint = f"Ціль перевірки: {target}."
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             *history,
@@ -384,161 +337,96 @@ class AgentRunner:
             },
         ]
         seen: set[tuple[str, str]] = set()
-        for _step in range(self.limits.max_model_steps):
-            if self._cost_usd >= self.limits.max_cost_usd:
-                self._budget_hit = True
-                break
-            turn = await self.model.chat(messages, tools=tools)
-            if turn is None:
-                self._model_failed = True
-                break
-            self._account(turn)
-            messages.append(_assistant_message(turn))
-            if not turn.tool_calls:
-                break
-            executed_this_step = 0
-            for call in turn.tool_calls:
-                if caller.external_calls >= self.limits.max_tool_calls:
+        caller.actor = "model"
+        try:
+            for step in range(1, self.limits.max_model_steps + 1):
+                if self._cost_usd >= self.limits.max_cost_usd:
                     self._budget_hit = True
                     break
-                if call.name not in allowed_tool_names(intent) or TOOLS[call.name].side_effect:
-                    messages.append(
-                        _tool_message(
-                            call.id, None, False, "Інструмент недоступний для цього запиту"
-                        )
-                    )
-                    continue
-                canonical = (
-                    call.name,
-                    json.dumps(
-                        call.arguments, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-                    ),
-                )
-                if canonical in seen:
-                    messages.append(
-                        _tool_message(
-                            call.id,
-                            None,
-                            False,
-                            "Повторний виклик з тими самими аргументами заблоковано",
-                        )
-                    )
-                    continue
-                seen.add(canonical)
-                if not await self._valid_tool_arguments(call.name, call.arguments):
-                    messages.append(_tool_message(call.id, None, False, "Некоректні аргументи"))
-                    continue
-                result = await caller.call(call.name, call.arguments)
-                executed_this_step += 1
-                messages.append(
-                    _tool_message(
-                        call.id,
-                        result.data if result.ok else None,
-                        result.ok,
-                        result.error_message,
-                    )
-                )
+                turn = await self.model.chat(messages, tools=tools)
+                if turn is None:
+                    self._model_failed = True
+                    break
+                self._account(turn)
                 run.steps = [
                     *(run.steps or []),
                     {
-                        "type": "tool",
-                        "tool": call.name,
-                        "args": _masked_args(call.name, call.arguments),
-                        "ok": result.ok,
-                        "error": result.error_code,
+                        "type": "model",
+                        "step": step,
+                        "tool_calls": [call.name for call in turn.tool_calls],
+                        "tokens_in": turn.tokens_in,
+                        "tokens_out": turn.tokens_out,
+                        "cost_usd": round(turn.cost_usd, 6),
                     },
                 ]
-            if not executed_this_step:
-                break
+                messages.append(_assistant_message(turn))
+                if not turn.tool_calls:
+                    break
+                executed = 0
+                for call in turn.tool_calls:
+                    error = await self._execute_model_call(intent, call, caller, seen, messages)
+                    if error is None:
+                        executed += 1
+                    else:
+                        messages.append(_tool_message(call.id, None, False, error))
+                if self._budget_hit or not executed:
+                    break
+        finally:
+            caller.actor = "code"
 
-        await self._ensure_core_tools(intent, tool_target, caller)
-        cues = detect_cues(message) if intent is Intent.MESSAGE else None
-        collected = collected_from_invocations(
-            kind=_kind_for_intent(intent),
-            target=tool_target,
-            invocations=caller.invocations,
-            message_text=message if intent is Intent.MESSAGE else None,
-            cues=cues,
-        )
-        if collected is None:
-            self._model_failed = True
-        else:
-            collected.evidence["model_tool_calls"] = caller.external_calls
-        return collected
-
-    async def _ensure_core_tools(
+    async def _execute_model_call(
         self,
         intent: Intent,
-        target: str,
+        call: ModelToolCall,
         caller: ToolCaller,
-    ) -> None:
-        def called(tool: str, predicate: Any = None) -> bool:
-            return any(
-                invocation.tool == tool and (predicate is None or predicate(invocation.args))
-                for invocation in caller.invocations
+        seen: set[tuple[str, str]],
+        messages: list[dict[str, Any]],
+    ) -> str | None:
+        if call.name not in allowed_tool_names(intent) or TOOLS[call.name].side_effect:
+            return "Інструмент недоступний для цього запиту"
+        if caller.external_calls >= self.limits.max_tool_calls:
+            self._budget_hit = True
+            return "Ліміт викликів інструментів вичерпано"
+        args = await self._canonical_arguments(call.name, call.arguments)
+        if args is None:
+            return "Некоректні аргументи"
+        key = (call.name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        if key in seen:
+            return "Повторний виклик з тими самими аргументами заблоковано"
+        seen.add(key)
+        result = await caller.call(call.name, args)
+        messages.append(
+            _tool_message(
+                call.id,
+                result.data if result.ok else None,
+                result.ok,
+                result.error_message,
             )
+        )
+        return None
 
-        async def call_if_missing(tool: str, args: dict[str, Any], predicate: Any = None) -> None:
-            if caller.external_calls >= self.limits.max_tool_calls:
-                self._budget_hit = True
-                return
-            if called(tool, predicate):
-                return
-            await caller.call(tool, args)
-
-        if intent is Intent.URL:
-            normalized = await self._ensure_target(target)
-            domain = normalized.registrable_domain or normalized.host
-            await call_if_missing(
-                "vt_url_report",
-                {"url": normalized.url},
-                lambda args: args.get("url") == normalized.url,
-            )
-            await call_if_missing("urlscan_search", {"query": domain})
-            await call_if_missing("vt_domain_report", {"domain": domain})
-            await call_if_missing("domain_rdap", {"domain": domain})
-            await call_if_missing("domain_dns", {"domain": domain})
-            return
-
-        if intent is Intent.DOMAIN:
-            normalized = await self._ensure_target(f"https://{target}")
-            domain = normalized.registrable_domain or normalized.host
-            await call_if_missing("vt_domain_report", {"domain": domain})
-            await call_if_missing("domain_rdap", {"domain": domain})
-            await call_if_missing("domain_dns", {"domain": domain})
-            return
-
-        if intent is Intent.MESSAGE:
-            for link in extract_links(target)[:5]:
-                try:
-                    normalized = normalize_url(link)
-                except InvalidUrlError:
-                    continue
-                await call_if_missing(
-                    "vt_url_report",
-                    {"url": normalized.url},
-                    lambda args, value=normalized.url: args.get("url") == value,
-                )
-
-    async def _valid_tool_arguments(self, tool: str, args: dict[str, Any]) -> bool:
+    async def _canonical_arguments(self, tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
         try:
-            if tool in {"vt_url_report", "vt_submit_url"}:
-                await self._ensure_target(str(args.get("url") or ""))
-            elif tool == "urlscan_search":
-                query = str(args.get("query") or "")
-                if query.startswith(("http://", "https://")):
-                    await self._ensure_target(query)
-                else:
-                    await self._ensure_target(f"https://{query.removeprefix('domain:')}")
-            elif tool in {"vt_domain_report", "domain_rdap", "domain_dns"}:
-                await self._ensure_target(f"https://{args.get('domain') or ''}")
-            elif tool == "urlscan_result":
-                uuid.UUID(str(args.get("uuid") or ""))
-            else:
-                return False
+            if tool == "vt_url_report":
+                normalized = await self._ensure_target(str(args.get("url") or ""))
+                return {"url": normalized.url}
+            if tool == "urlscan_search":
+                query = str(args.get("query") or "").strip().removeprefix("domain:")
+                normalized = await self._ensure_target(
+                    query if "://" in query else f"https://{query}"
+                )
+                return {"query": normalized.registrable_domain or normalized.host}
+            if tool in {"vt_domain_report", "domain_rdap", "domain_dns"}:
+                domain = str(args.get("domain") or "").strip()
+                normalized = await self._ensure_target(
+                    domain if "://" in domain else f"https://{domain}"
+                )
+                return {"domain": normalized.registrable_domain or normalized.host}
+            if tool == "urlscan_result":
+                return {"uuid": str(uuid.UUID(str(args.get("uuid") or "")))}
         except (InvalidTargetError, RefusedError, ValueError):
-            return False
-        return True
+            return None
+        return None
 
     async def _ensure_target(self, value: str) -> Any:
         try:
@@ -559,6 +447,7 @@ class AgentRunner:
         conversation: Conversation,
         user_id: uuid.UUID,
         collected: Collected,
+        caller: ToolCaller,
     ) -> ChatResponse:
         risk: RiskResult = risk_score(
             collected.signals,
@@ -623,6 +512,7 @@ class AgentRunner:
 
         run.steps = [
             *(run.steps or []),
+            *caller.trace,
             {
                 "type": "result",
                 "kind": collected.kind.value,

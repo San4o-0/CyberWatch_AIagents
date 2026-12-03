@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,7 +24,7 @@ from app.agent.signals import (
 from app.analysis.domains import registrable_domain
 from app.analysis.extract_links import MAX_LINKS_PER_MESSAGE, extract_links
 from app.analysis.masking import hash_target, mask_email
-from app.analysis.message_cues import MessageCue, detect_cues
+from app.analysis.message_cues import detect_cues
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskSignal
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
@@ -33,15 +34,6 @@ from app.enums import CheckKind, RunStatus
 from app.mcp_client.client import McpHub, ToolResult
 from app.services.cache import cache_key, get_cached, put_cached
 
-SOURCE_LABELS = {
-    "vt_url_report": "VirusTotal",
-    "vt_domain_report": "VirusTotal",
-    "urlscan_search": "URLScan",
-    "urlscan_result": "URLScan",
-    "hibp_breaches": "HIBP",
-    "domain_rdap": "RDAP",
-    "domain_dns": "DNS",
-}
 ERROR_TEXT = {
     "rate_limited": "перевищено ліміт запитів",
     "unavailable": "сервіс недоступний",
@@ -97,13 +89,44 @@ def _error_text(result: ToolResult) -> str:
     return ERROR_TEXT.get(code, code)
 
 
+def masked_args(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    if tool == "hibp_breaches":
+        return {"email": "***"}
+    return {key: value for key, value in args.items() if key != "email"}
+
+
 class ToolCaller:
     def __init__(self, hub: McpHub, session: AsyncSession) -> None:
         self.hub = hub
         self.session = session
         self.external_calls = 0
+        self.actor = "code"
         self.invocations: list[ToolInvocation] = []
+        self.trace: list[dict[str, Any]] = []
         self._seen: dict[tuple[str, str], ToolResult] = {}
+
+    def _record(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        result: ToolResult,
+        *,
+        cached: bool,
+        started: float,
+    ) -> None:
+        self.invocations.append(ToolInvocation(tool=tool, args=args, result=result))
+        self.trace.append(
+            {
+                "type": "tool",
+                "tool": tool,
+                "by": self.actor,
+                "args": masked_args(tool, args),
+                "ok": result.ok,
+                "error": result.error_code,
+                "cached": cached,
+                "duration_ms": round((time.monotonic() - started) * 1000),
+            }
+        )
 
     async def call(
         self,
@@ -117,13 +140,14 @@ class ToolCaller:
         if seen_key in self._seen:
             return self._seen[seen_key]
 
+        started = time.monotonic()
         service = TOOLS[tool].server
         key = cache_key(service, cache_target or canonical)
         cached = await get_cached(self.session, key)
         if cached is not None:
             result = ToolResult(ok=True, data={**cached, "cached": True})
             self._seen[seen_key] = result
-            self.invocations.append(ToolInvocation(tool=tool, args=args, result=result))
+            self._record(tool, args, result, cached=True, started=started)
             return result
 
         result = await self.hub.call(tool, args)
@@ -131,7 +155,7 @@ class ToolCaller:
         if result.ok and result.data is not None:
             await put_cached(self.session, key, result.data)
         self._seen[seen_key] = result
-        self.invocations.append(ToolInvocation(tool=tool, args=args, result=result))
+        self._record(tool, args, result, cached=False, started=started)
         return result
 
 
@@ -436,172 +460,18 @@ async def persist_consents(
     return actions
 
 
-def _upsert_evidence(
-    collected: Collected,
-    key: str,
-    data: dict[str, Any],
-) -> None:
-    if data:
-        collected.evidence[key] = data
-
-
-def _label_for_link(index: int) -> str:
-    return f"посилання {index}"
-
-
-def collected_from_invocations(
-    *,
-    kind: CheckKind,
-    target: str,
-    invocations: list[ToolInvocation],
-    message_text: str | None = None,
-    cues: list[MessageCue] | None = None,
-) -> Collected | None:
-    """Build the same signal set from model-selected tool calls."""
-    if kind is CheckKind.URL:
-        try:
-            normalized = normalize_url(target)
-        except InvalidUrlError:
-            return None
-        host = normalized.registrable_domain or normalized.host
-        collected = Collected(
-            kind=kind,
-            target_display=normalized.url,
-            target_hash=hash_target(normalized.url),
-        )
-        for invocation in invocations:
-            data = _record_source(
-                invocation.result,
-                label=SOURCE_LABELS.get(invocation.tool, invocation.tool),
-                answered=collected.sources_answered,
-                failed=collected.sources_failed,
-                warnings=collected.warnings,
-            )
-            _upsert_evidence(collected, invocation.tool, data)
-            if invocation.tool == "vt_url_report":
-                collected.signals.extend(vt_url_signals(data))
-            elif invocation.tool == "urlscan_search":
-                collected.signals.extend(urlscan_search_signals(data))
-            elif invocation.tool == "urlscan_result":
-                collected.signals.extend(urlscan_result_signals(data))
-            elif invocation.tool == "vt_domain_report":
-                collected.signals.extend(vt_domain_signals(data))
-            elif invocation.tool == "domain_rdap":
-                collected.signals.extend(rdap_signals(data))
-        collected.signals.extend(lookalike_signals(normalized.host))
-        if collected.evidence.get("vt_url_report", {}).get("found") is not True:
-            collected.consents.append(
-                ConsentProposal(
-                    tool="vt_submit_url",
-                    args={"url": normalized.url},
-                    target_display=normalized.url,
-                )
-            )
-        scan_found = (
-            collected.evidence.get("urlscan_search", {}).get("found") is True
-            or collected.evidence.get("urlscan_result", {}).get("ready") is True
-        )
-        if not scan_found:
-            collected.consents.append(
-                ConsentProposal(
-                    tool="urlscan_submit",
-                    args={"url": normalized.url, "visibility": "unlisted"},
-                    target_display=normalized.url,
-                )
-            )
-        if not collected.sources_answered and not collected.evidence:
-            return None
-        _finish_status(collected)
-        return collected
-
-    if kind is CheckKind.DOMAIN:
-        try:
-            normalized = normalize_url(f"https://{target}")
-        except InvalidUrlError:
-            return None
-        host = normalized.host
-        collected = Collected(
-            kind=kind,
-            target_display=host,
-            target_hash=hash_target(host),
-        )
-        for invocation in invocations:
-            data = _record_source(
-                invocation.result,
-                label=SOURCE_LABELS.get(invocation.tool, invocation.tool),
-                answered=collected.sources_answered,
-                failed=collected.sources_failed,
-                warnings=collected.warnings,
-            )
-            _upsert_evidence(collected, invocation.tool, data)
-            if invocation.tool == "vt_domain_report":
-                collected.signals.extend(vt_domain_signals(data))
-            elif invocation.tool == "domain_rdap":
-                collected.signals.extend(rdap_signals(data))
-        collected.signals.extend(lookalike_signals(host))
-        if not collected.sources_answered and not collected.evidence:
-            return None
-        _finish_status(collected)
-        return collected
-
-    if kind is CheckKind.MESSAGE:
-        collected = Collected(
-            kind=kind,
-            target_display=(message_text or target).strip().replace("\n", " ")[:200],
-            target_hash=hash_target(message_text or target),
-            message_text=message_text,
-        )
-        collected.sources_answered.append("message_cues")
-        collected.signals.extend(message_signals(cues or []))
-        link_indexes: dict[str, int] = {}
-        for link in extract_links(message_text or target):
-            try:
-                normalized = normalize_url(link)
-            except InvalidUrlError:
-                continue
-            link_indexes[normalized.url] = len(link_indexes) + 1
-        for invocation in invocations:
-            url_arg = str(invocation.args.get("url") or "")
-            try:
-                normalized_arg = normalize_url(url_arg) if url_arg else None
-            except InvalidUrlError:
-                normalized_arg = None
-            index = link_indexes.get(normalized_arg.url if normalized_arg else "", 1)
-            label = _source(
-                SOURCE_LABELS.get(invocation.tool, invocation.tool),
-                index,
-            )
-            data = _record_source(
-                invocation.result,
-                label=label,
-                answered=collected.sources_answered,
-                failed=collected.sources_failed,
-                warnings=collected.warnings,
-            )
-            _upsert_evidence(collected, f"link_{index}_{invocation.tool}", data)
-            if invocation.tool == "vt_url_report":
-                collected.signals.extend(vt_url_signals(data))
-            elif invocation.tool == "urlscan_search":
-                collected.signals.extend(urlscan_search_signals(data))
-            elif invocation.tool == "urlscan_result":
-                collected.signals.extend(urlscan_result_signals(data))
-            if normalized_arg is not None:
-                collected.signals.extend(lookalike_signals(normalized_arg.host))
-            if (
-                invocation.tool == "urlscan_search"
-                and data.get("found") is not True
-                and normalized_arg
-            ):
-                collected.consents.append(
-                    ConsentProposal(
-                        tool="urlscan_submit",
-                        args={"url": normalized_arg.url, "visibility": "unlisted"},
-                        target_display=normalized_arg.url,
-                    )
-                )
-        if not invocations and link_indexes:
-            return None
-        _finish_status(collected)
-        return collected
-
-    return None
+def merge_model_extras(collected: Collected, caller: ToolCaller) -> None:
+    known = {signal.signal_id for signal in collected.signals}
+    for invocation in caller.invocations:
+        if invocation.tool != "urlscan_result" or not invocation.result.ok:
+            continue
+        data = invocation.result.data or {}
+        if data.get("ready") is not True:
+            continue
+        collected.evidence["urlscan_result"] = data
+        for signal in urlscan_result_signals(data):
+            if signal.signal_id not in known:
+                collected.signals.append(signal)
+                known.add(signal.signal_id)
+        if "URLScan" not in collected.sources_answered:
+            collected.sources_answered.append("URLScan")
