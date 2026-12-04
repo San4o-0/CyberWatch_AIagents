@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -22,6 +23,7 @@ from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
 from app.audit.dns import build_dns_checks
 from app.audit.headers import build_header_checks
 from app.audit.tls import build_tls_checks
+from app.config import settings
 from app.db.models import SiteAudit
 from app.enums import RiskLevel, RunStatus
 from app.mcp_client.client import McpHub, ToolResult, mcp_hub
@@ -67,6 +69,8 @@ class AuditRunner:
         session: AsyncSession,
         user_id: uuid.UUID,
         url: str,
+        *,
+        allow_urlscan: bool = False,
     ) -> AuditResponse:
         normalized = await _ensure_public_url(url)
         domain = normalized.registrable_domain or normalized.host
@@ -112,6 +116,26 @@ class AuditRunner:
                         await caller.call("urlscan_result", {"uuid": str(item["uuid"])}),
                     )
                     break
+
+        if not scan_data and allow_urlscan:
+            submitted = await caller.call(
+                "urlscan_submit",
+                {"url": normalized.url, "visibility": "unlisted"},
+            )
+            if not submitted.ok:
+                failed.append("URLScan")
+                warnings.append(
+                    "URLScan: "
+                    + ERROR_TEXT.get(submitted.error_code or "", submitted.error_code or "")
+                )
+            else:
+                scan_uuid = str((submitted.data or {}).get("uuid") or "")
+                polled = await _poll_urlscan(self.hub, scan_uuid) if scan_uuid else None
+                scan_data = polled or {}
+                if scan_data:
+                    answered.append("URLScan")
+                else:
+                    warnings.append("URLScan: сканування не встигло повернути результат")
 
         domain_data = record(
             "vt_domain_report",
@@ -194,6 +218,7 @@ class AuditRunner:
             report=report,
             warnings=list(dict.fromkeys(warnings)),
             trace_id=trace_id,
+            scan_result=scan_data or None,
         )
 
 
@@ -567,3 +592,17 @@ def _parse_datetime(value: Any) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
+
+
+async def _poll_urlscan(hub: McpHub, scan_uuid: str) -> dict[str, Any] | None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.urlscan_poll_timeout_s
+    last_data: dict[str, Any] | None = None
+    while loop.time() < deadline:
+        result = await hub.call("urlscan_result", {"uuid": scan_uuid})
+        if result.ok and result.data is not None:
+            last_data = result.data
+            if result.data.get("ready") is True:
+                return result.data
+        await asyncio.sleep(2)
+    return last_data

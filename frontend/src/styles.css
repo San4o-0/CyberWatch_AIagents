@@ -1159,3 +1159,18 @@ blockquote {
     grid-template-columns: 72px minmax(0, 1fr);
   }
 }
+
+.audit-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.audit-consent input {
+  margin-top: 3px;
+  accent-color: var(--blue);
+}

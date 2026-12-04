@@ -33,6 +33,7 @@
 
 - Пасивний security posture аудит: `POST /audit`, `/audits`, таблиця `site_audits`.
 - HTTPS/TLS, security headers, cookies, CORS, DNS/SPF/DMARC/DNSSEC, треті сторони й приватність.
+- URLScan submit для аудиту — лише з явним `allow_urlscan`, типово `unlisted`.
 - Новий MCP-інструмент `domain_txt`, розширений `urlscan_result` (security headers/cookies).
 - Vue-вкладка «Аудит сайту», історія аудитів, PDF-друк.
 - Active SQLi/XSS/brute force/packet spoofing не виконуються; lab-режим — окремий етап.

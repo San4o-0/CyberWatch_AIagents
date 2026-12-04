@@ -130,6 +130,44 @@ async def test_internal_audit_is_refused(db_session: AsyncSession) -> None:
     assert hub.calls == []
 
 
+async def test_audit_urlscan_requires_consent(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "no-consent-audit@example.com")
+    data = responses()
+    data["urlscan_search"] = {"found": False, "results": []}
+    data["urlscan_submit"] = {
+        "submitted": True,
+        "uuid": "11111111-1111-1111-1111-111111111111",
+    }
+    hub = FakeHub(data)
+    result = await AuditRunner(hub=hub).run(db_session, user.id, "https://example.com")
+    assert result.status is RunStatus.PARTIAL
+    assert result.scan_result is None
+    assert all(tool != "urlscan_submit" for tool, _ in hub.calls)
+
+
+async def test_audit_urlscan_with_consent(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "consent-audit@example.com")
+    data = responses()
+    data["urlscan_search"] = {"found": False, "results": []}
+    data["urlscan_submit"] = {
+        "submitted": True,
+        "uuid": "11111111-1111-1111-1111-111111111111",
+    }
+    hub = FakeHub(data)
+    result = await AuditRunner(hub=hub).run(
+        db_session,
+        user.id,
+        "https://example.com",
+        allow_urlscan=True,
+    )
+    assert result.status is RunStatus.COMPLETED
+    assert result.scan_result is not None
+    assert result.scan_result["security"]["headers"]["content-security-policy"]
+    assert any(tool == "urlscan_submit" for tool, _ in hub.calls)
+    assert result.report is not None
+    assert any(check.id == "csp" and check.status == "pass" for check in result.report.checks)
+
+
 async def register(client: AsyncClient, email: str) -> str:
     response = await client.post(
         "/auth/register", json={"email": email, "password": "StrongPass123!"}

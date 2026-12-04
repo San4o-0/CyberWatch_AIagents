@@ -106,6 +106,7 @@ export interface AuditResponse {
   report: AuditReport | null
   warnings: string[]
   trace_id: string
+  scan_result: ScanResult | null
 }
 
 export interface AuditSummary {

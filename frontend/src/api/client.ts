@@ -93,10 +93,10 @@ export const api = {
   listChecks: () => request<CheckSummary[]>('/checks'),
   getCheck: (id: string) => request<CheckDetail>(`/checks/${id}`),
   deleteCheck: (id: string) => request<void>(`/checks/${id}`, { method: 'DELETE' }),
-  audit: (url: string) =>
+  audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {
       method: 'POST',
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, allow_urlscan: allowUrlscan }),
     }),
   listAudits: () => request<AuditSummary[]>('/audits'),
   getAudit: (id: string) => request<AuditDetail>(`/audits/${id}`),

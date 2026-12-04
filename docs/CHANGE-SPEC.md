@@ -39,6 +39,7 @@
 - прапорці cookies, CORS, Server/X-Powered-By;
 - RDAP, DNS, SPF, DMARC, DNSSEC;
 - сторонні домени/IP, трекери, базова приватність;
+- URLScan submit — лише з `allow_urlscan=true`, типово `unlisted`, з polling;
 - потенційні точки входу з URLScan — лише інформаційно;
 - окрема таблиця `site_audits`, історія `/audits`.
 

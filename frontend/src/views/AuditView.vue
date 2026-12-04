@@ -2,16 +2,19 @@
 import { computed, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
-import type { AuditCheckStatus, AuditReport } from '../api/types'
+import type { AuditCheckStatus, AuditReport, ScanResult } from '../api/types'
 import RiskBadge from '../components/RiskBadge.vue'
+import ScanResultCard from '../components/ScanResult.vue'
 
 const url = ref('https://example.com')
+const allowUrlscan = ref(false)
 const loading = ref(false)
 const error = ref('')
 const target = ref('')
 const report = ref<AuditReport | null>(null)
 const warnings = ref<string[]>([])
 const auditStatus = ref('')
+const scan = ref<ScanResult | null>(null)
 
 const statusLabels: Record<AuditCheckStatus, string> = {
   pass: 'OK',
@@ -48,12 +51,14 @@ async function runAudit(): Promise<void> {
   report.value = null
   warnings.value = []
   auditStatus.value = ''
+  scan.value = null
   try {
-    const response = await api.audit(value)
+    const response = await api.audit(value, allowUrlscan.value)
     target.value = response.target_display
     report.value = response.report
     warnings.value = response.warnings
     auditStatus.value = response.status
+    scan.value = response.scan_result
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -93,6 +98,14 @@ function printReport(): void {
         {{ loading ? 'Аналізую…' : 'Перевірити сайт' }}
       </button>
     </form>
+
+    <label class="audit-consent">
+      <input v-model="allowUrlscan" type="checkbox" :disabled="loading" />
+      <span>
+        Дозволити нове сканування URLScan (<code>unlisted</code>), якщо для сайту немає
+        збереженого. Посилання стане відомим URLScan.
+      </span>
+    </label>
 
     <p class="audit-note">
       Активні атаки, SQL injection, brute force і packet spoofing не виконуються. Для таких
@@ -186,6 +199,8 @@ function printReport(): void {
           </button>
         </footer>
       </article>
+
+      <ScanResultCard v-if="scan" :scan="scan" />
     </template>
 
     <p v-else-if="auditStatus === 'refused'" class="error">

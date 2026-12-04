@@ -50,7 +50,9 @@ docker compose exec backend python -m app.seed
 3. Очікування: HTTPS/TLS, security headers, cookies, DNS/SPF/DMARC/DNSSEC,
    треті сторони, приватність, рекомендації.
 4. У звіті має бути чесне обмеження: SQLi/XSS/brute force/packet spoofing не перевірялися.
-5. Якщо URLScan-скану немає — частина перевірок `unknown`, статус `partial`.
+5. Якщо URLScan-скану немає — увімкнути checkbox «Дозволити нове сканування URLScan»
+   і повторити; сканування буде `unlisted`, зі скриншотом і security headers.
+6. Без checkbox частина перевірок `unknown`, статус `partial`.
 
 ## Сценарій 6. Збої та межі
 

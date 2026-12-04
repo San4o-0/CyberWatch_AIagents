@@ -13,6 +13,7 @@ CheckStatus = Literal["pass", "warn", "fail", "unknown"]
 
 class AuditRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
+    allow_urlscan: bool = False
 
 
 class AuditCheck(BaseModel):
@@ -42,6 +43,7 @@ class AuditResponse(BaseModel):
     report: AuditReport | None = None
     warnings: list[str] = Field(default_factory=list)
     trace_id: str
+    scan_result: dict[str, object] | None = None
 
 
 class AuditSummary(BaseModel):

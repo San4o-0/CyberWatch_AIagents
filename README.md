@@ -24,6 +24,7 @@
 - JWT-авторизація, історія, видалення, ізоляція користувачів;
 - пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
   DNS/SPF/DMARC/DNSSEC, треті сторони й приватність;
+- URLScan submit для аудиту — лише з явним checkbox `allow_urlscan`, `unlisted`;
 - Vue 3 UI: чат, картка звіту, картка згоди, аудит сайту, історія, мобільна верстка;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
 - демо-акаунт, ADR, release manifest, інструкція відкату.

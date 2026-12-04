@@ -175,7 +175,7 @@ risk_score, untrusted-тексти.
 - Треті домени/IP, трекери, базова приватність.
 - Потенційні точки входу — лише інформаційно, без payloads.
 - Новий MCP-інструмент `domain_txt`; `urlscan_result` віддає security headers/cookies.
-- Vue-вкладка «Аудит сайту».
+- Vue-вкладка «Аудит сайту»; URLScan submit — лише з checkbox `allow_urlscan`, `unlisted`.
 - Активні SQLi/XSS/brute force/packet spoofing не виконуються; для них потрібен
   окремий авторизований lab-стенд.
 
@@ -252,7 +252,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-234 passed, 4 deselected
+236 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:

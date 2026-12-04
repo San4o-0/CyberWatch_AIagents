@@ -41,7 +41,12 @@ async def run_audit(
             headers={"Retry-After": "3600"},
         )
     try:
-        return await AuditRunner().run(session, user.id, payload.url)
+        return await AuditRunner().run(
+            session,
+            user.id,
+            payload.url,
+            allow_urlscan=payload.allow_urlscan,
+        )
     except AuditRefusedError as exc:
         trace_id = trace_id_var.get()
         if not trace_id or trace_id == "-":

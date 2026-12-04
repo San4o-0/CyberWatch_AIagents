@@ -21,7 +21,8 @@ HTTPS, security headers, cookies, TLS, DNS/пошту, треті сторони
 
 Прямий `GET` сторінки backend-ом не виконується. Якщо URLScan-скану немає,
 відповідні перевірки отримують статус `unknown`, а звіт — `partial`.
-Submit URLScan залишається окремим consent flow (у наступному етапі).
+URLScan submit виконується лише з явним `allow_urlscan=true` (checkbox у UI),
+типово `unlisted`, з тайм-аутом очікування 60 с.
 
 Нові сигнали (`audit_hsts`, `audit_cookies`, `audit_dmarc`, `audit_dnssec`,
 `audit_server_banner`, `audit_cors`, `audit_third_party_trackers`) проходять
@@ -33,5 +34,5 @@ Submit URLScan залишається окремим consent flow (у насту
 - Аудит безпечний для довільних URL: немає payloads, port scan, brute force.
 - SQLi/XSS/авторизація чесно позначені як неперевірені.
 - URLScan може бути застарілим; звіт це зазначає.
-- Для header-перевірок потрібен наявний URLScan-скан або окремий consent-submit.
+- Для header-перевірок потрібен наявний URLScan-скан або явний consent-submit.
 - Активний lab-режим (Juice Shop/ZAP) буде окремим ADR і не входить у production API.
