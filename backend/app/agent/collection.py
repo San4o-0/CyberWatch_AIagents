@@ -35,6 +35,10 @@ from app.enums import CheckKind, RunStatus
 from app.mcp_client.client import McpHub, ToolResult
 from app.services.cache import cache_key, get_cached, put_cached
 
+MESSAGE_BUDGET_WARNING = (
+    "Ліміт перевірок на запит вичерпано: частину посилань перевірено не повністю"
+)
+
 ERROR_TEXT = {
     "rate_limited": "перевищено ліміт запитів",
     "unavailable": "сервіс недоступний",
@@ -421,51 +425,85 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
     collected.sources_answered.append("message_cues")
     collected.signals.extend(message_signals(cues))
 
+    targets: list[tuple[int, Any]] = []
     for index, link in enumerate(links[:MAX_LINKS_PER_MESSAGE], start=1):
-        if caller.external_calls >= settings.agent_max_tool_calls:
-            collected.warnings.append("Ліміт перевірок посилань вичерпано")
-            break
         try:
             normalized = await _ensure_public_url(link)
         except (InvalidTargetError, RefusedError) as exc:
             collected.warnings.append(f"Посилання {index} пропущено: {exc}")
             continue
+        targets.append((index, normalized))
+        collected.signals.extend(lookalike_signals(normalized.host))
 
-        host = normalized.registrable_domain or normalized.host
-        label = _source("VirusTotal", index)
-        result = await caller.call("vt_url_report", {"url": normalized.url})
+    limit = caller.max_calls or settings.agent_max_tool_calls
+
+    def has_budget() -> bool:
+        if caller.external_calls < limit:
+            return True
+        if MESSAGE_BUDGET_WARNING not in collected.warnings:
+            collected.warnings.append(MESSAGE_BUDGET_WARNING)
+        return False
+
+    async def record(tool: str, args: dict[str, Any], label: str, key: str) -> dict[str, Any]:
         data = _record_source(
-            result,
+            await caller.call(tool, args),
             label=label,
             answered=collected.sources_answered,
             failed=collected.sources_failed,
             warnings=collected.warnings,
         )
+        collected.evidence[key] = data
+        return data
+
+    for index, normalized in targets:
+        if not has_budget():
+            break
+        data = await record(
+            "vt_url_report",
+            {"url": normalized.url},
+            _source("VirusTotal", index),
+            f"link_{index}_vt_url_report",
+        )
         collected.signals.extend(vt_url_signals(data))
-        collected.evidence[f"link_{index}_vt_url_report"] = data
-        collected.signals.extend(lookalike_signals(normalized.host))
 
-        if caller.external_calls < settings.agent_max_tool_calls:
-            scan_label = _source("URLScan", index)
-            scan_result = await caller.call("urlscan_search", {"query": host})
-            scan_data = _record_source(
-                scan_result,
-                label=scan_label,
-                answered=collected.sources_answered,
-                failed=collected.sources_failed,
-                warnings=collected.warnings,
+    scans: dict[str, dict[str, Any]] = {}
+    for index, normalized in targets:
+        domain = normalized.registrable_domain or normalized.host
+        if domain not in scans:
+            if not has_budget():
+                break
+            scans[domain] = await record(
+                "urlscan_search",
+                {"query": domain},
+                _source("URLScan", index),
+                f"link_{index}_urlscan_search",
             )
-            collected.signals.extend(urlscan_search_signals(scan_data))
-            collected.evidence[f"link_{index}_urlscan_search"] = scan_data
-
-            if scan_data.get("found") is not True:
-                collected.consents.append(
-                    ConsentProposal(
-                        tool="urlscan_submit",
-                        args={"url": normalized.url, "visibility": "unlisted"},
-                        target_display=normalized.url,
-                    )
+            collected.signals.extend(urlscan_search_signals(scans[domain]))
+        if scans[domain].get("found") is not True:
+            collected.consents.append(
+                ConsentProposal(
+                    tool="urlscan_submit",
+                    args={"url": normalized.url, "visibility": "unlisted"},
+                    target_display=normalized.url,
                 )
+            )
+
+    checked: set[str] = set()
+    for index, normalized in targets:
+        domain = normalized.registrable_domain or normalized.host
+        if domain in checked:
+            continue
+        checked.add(domain)
+        for tool, label, to_signals in (
+            ("vt_domain_report", "VirusTotal", vt_domain_signals),
+            ("domain_rdap", "RDAP", rdap_signals),
+        ):
+            if not has_budget():
+                break
+            data = await record(
+                tool, {"domain": domain}, _source(label, index), f"link_{index}_{tool}"
+            )
+            collected.signals.extend(to_signals(data))
 
     finish_status(collected)
     return collected
