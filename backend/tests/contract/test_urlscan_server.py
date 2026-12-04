@@ -101,6 +101,47 @@ async def test_result_ready_with_redirect() -> None:
     assert result["screenshot"].endswith("1.png")
 
 
+async def test_result_security_headers() -> None:
+    with respx.mock:
+        respx.get("https://urlscan.io/api/v1/result/11111111-1111-1111-1111-111111111111/").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "task": {"url": "https://example.com"},
+                    "page": {"url": "https://example.com", "domain": "example.com"},
+                    "verdicts": {"overall": {"malicious": False}},
+                    "lists": {"domains": ["example.com"], "ips": [], "urls": []},
+                    "data": {
+                        "requests": [
+                            {
+                                "request": {"request": {"url": "https://example.com/"}},
+                                "response": {
+                                    "response": {
+                                        "status": 200,
+                                        "headers": {
+                                            "Strict-Transport-Security": "max-age=31536000",
+                                            "Content-Security-Policy": "default-src 'self'",
+                                            "X-Frame-Options": "DENY",
+                                            "Set-Cookie": (
+                                                "session=abc; Secure; HttpOnly; SameSite=Lax"
+                                            ),
+                                        },
+                                    }
+                                },
+                            }
+                        ]
+                    },
+                },
+            )
+        )
+        result = await server.urlscan_result("11111111-1111-1111-1111-111111111111")
+    security = result["security"]
+    assert security["status_code"] == 200
+    assert security["headers"]["strict-transport-security"] == "max-age=31536000"
+    assert security["headers"]["x-frame-options"] == "DENY"
+    assert security["cookies"] == ["session=abc; Secure; HttpOnly; SameSite=Lax"]
+
+
 async def test_result_pending() -> None:
     with respx.mock:
         respx.get("https://urlscan.io/api/v1/result/11111111-1111-1111-1111-111111111111/").mock(

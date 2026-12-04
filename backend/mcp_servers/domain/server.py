@@ -165,5 +165,89 @@ async def domain_dns(domain: str) -> dict[str, Any]:
     }
 
 
+@mcp.tool()
+async def domain_txt(domain: str) -> dict[str, Any]:
+    """TXT, SPF, DMARC, MX і DNSSEC для аудиту поштової безпеки домену."""
+    try:
+        normalized = normalize_domain(domain)
+    except ToolError as exc:
+        return error_payload(exc.code, str(exc))
+
+    resolver = dns.asyncresolver.Resolver()
+    resolver.lifetime = 5.0
+    names = (
+        (normalized, "TXT"),
+        (f"_dmarc.{normalized}", "TXT"),
+        (normalized, "MX"),
+        (normalized, "DNSKEY"),
+        (normalized, "DS"),
+    )
+
+    async def resolve_named(name: str, record_type: str) -> tuple[str, str, list[Any], str | None]:
+        answer, records, error = await _resolve_type(resolver, name, record_type)
+        return name, answer, records, error
+
+    results = await asyncio.gather(
+        *(resolve_named(name, record_type) for name, record_type in names)
+    )
+    errors: list[str] = []
+    values: dict[str, list[Any]] = {}
+    for name, record_type, answer, error in results:
+        key = "dmarc" if name.startswith("_dmarc.") else record_type
+        if error == "nxdomain":
+            errors.append(f"{key}:nxdomain")
+            values.setdefault(key, [])
+            continue
+        if error:
+            errors.append(f"{key}:{error}")
+            values.setdefault(key, [])
+            continue
+        values[key] = answer
+
+    def _txt(records: list[Any]) -> list[str]:
+        result: list[str] = []
+        for record in records:
+            strings = getattr(record, "strings", None)
+            if isinstance(strings, list):
+                try:
+                    result.append(b"".join(strings).decode("utf-8", errors="replace"))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+            result.append(record.to_text().strip('"'))
+        return result
+
+    txt_records = _txt(values.get("TXT", []))
+    dmarc_records = _txt(values.get("dmarc", []))
+    mx_records = [
+        {
+            "preference": record.preference,
+            "exchange": record.exchange.to_text(omit_final_dot=True).lower().rstrip("."),
+        }
+        for record in values.get("MX", [])
+    ]
+    dnssec_records = values.get("DNSKEY", [])
+    ds_records = values.get("DS", [])
+    if dnssec_records or ds_records:
+        dnssec: bool | None = True
+    elif any(item.startswith(("DNSKEY:", "DS:")) for item in errors):
+        dnssec = None
+    else:
+        dnssec = False
+
+    spf = [value for value in txt_records if value.lower().startswith("v=spf1")]
+    dmarc = [value for value in dmarc_records if value.lower().startswith("v=dmarc1")]
+    return {
+        "found": bool(txt_records or dmarc_records or mx_records),
+        "domain": normalized,
+        "txt": txt_records[:20],
+        "spf": spf,
+        "dmarc": dmarc,
+        "mx": [f"{item['preference']} {item['exchange']}" for item in mx_records],
+        "dnssec": dnssec,
+        "errors": errors,
+    }
+
+
 if __name__ == "__main__":
     mcp.run()

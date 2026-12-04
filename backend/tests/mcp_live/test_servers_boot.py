@@ -20,7 +20,7 @@ SERVERS = {
         {"urlscan_search", "urlscan_submit", "urlscan_result"},
     ),
     "hibp": ("mcp_servers.hibp.server", {"hibp_breaches"}),
-    "domain": ("mcp_servers.domain.server", {"domain_rdap", "domain_dns"}),
+    "domain": ("mcp_servers.domain.server", {"domain_rdap", "domain_dns", "domain_txt"}),
 }
 
 

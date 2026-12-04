@@ -47,6 +47,55 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+_SECURITY_HEADERS = frozenset(
+    {
+        "strict-transport-security",
+        "content-security-policy",
+        "x-frame-options",
+        "x-content-type-options",
+        "referrer-policy",
+        "permissions-policy",
+        "access-control-allow-origin",
+        "access-control-allow-credentials",
+        "server",
+        "x-powered-by",
+        "set-cookie",
+    }
+)
+
+
+def _header_string(value: Any) -> str:
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value)
+    return str(value)
+
+
+def _security_summary(requests: list[Any]) -> dict[str, Any]:
+    for request in requests:
+        if not isinstance(request, dict):
+            continue
+        request_block = _as_dict(request.get("request"))
+        request_data = _as_dict(request_block.get("request"))
+        response_block = _as_dict(request.get("response"))
+        response_data = _as_dict(response_block.get("response"))
+        raw_headers = _as_dict(response_data.get("headers"))
+        if not raw_headers:
+            continue
+        headers = {str(key).lower(): _header_string(value) for key, value in raw_headers.items()}
+        selected = {key: value for key, value in headers.items() if key in _SECURITY_HEADERS}
+        cookies_raw = headers.get("set-cookie")
+        cookies = [cookies_raw] if cookies_raw else []
+        return {
+            "url": request_data.get("url"),
+            "status_code": response_data.get("status"),
+            "server": headers.get("server"),
+            "content_type": headers.get("content-type"),
+            "headers": selected,
+            "cookies": cookies,
+        }
+    return {}
+
+
 def _search_item(item: dict[str, Any]) -> dict[str, Any]:
     task = _as_dict(item.get("task"))
     page = _as_dict(item.get("page"))
@@ -204,6 +253,7 @@ async def urlscan_result(uuid: str) -> dict[str, Any]:
         "domains": _as_list(lists.get("domains"))[:30],
         "ips": _as_list(lists.get("ips"))[:30],
         "urls": _as_list(lists.get("urls"))[:30],
+        "security": _security_summary(requests),
         "screenshot": task.get("screenshotURL"),
         "result_url": f"https://urlscan.io/result/{scan_uuid}/",
     }

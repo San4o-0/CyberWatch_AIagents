@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import AgentRun
+from app.db.models import AgentRun, SiteAudit
 
 
 async def check_user_quota(session: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -16,5 +16,15 @@ async def check_user_quota(session: AsyncSession, user_id: uuid.UUID) -> bool:
         select(func.count())
         .select_from(AgentRun)
         .where(AgentRun.user_id == user_id, AgentRun.started_at >= cutoff)
+    )
+    return int(count or 0) < settings.user_rate_limit_per_hour
+
+
+async def check_audit_quota(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    cutoff = datetime.now(UTC) - timedelta(hours=1)
+    count = await session.scalar(
+        select(func.count())
+        .select_from(SiteAudit)
+        .where(SiteAudit.user_id == user_id, SiteAudit.created_at >= cutoff)
     )
     return int(count or 0) < settings.user_rate_limit_per_hour

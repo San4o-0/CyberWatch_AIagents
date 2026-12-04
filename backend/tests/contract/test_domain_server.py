@@ -107,3 +107,33 @@ async def test_dns_nxdomain(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_invalid_domain() -> None:
     result = await server.domain_rdap("localhost")
     assert result["error"]["code"] == "invalid_input"
+
+
+class FakeTxtRecord:
+    def __init__(self, value: str) -> None:
+        self.strings = [value.encode("utf-8")]
+
+    def to_text(self, *, omit_final_dot: bool = False) -> str:
+        return ""
+
+
+async def test_domain_txt(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_resolve(
+        resolver: Any, name: str, record_type: str
+    ) -> tuple[str, list[Any], str | None]:
+        if name.startswith("_dmarc.") and record_type == "TXT":
+            return record_type, [FakeTxtRecord("v=DMARC1; p=reject")], None
+        if record_type == "TXT":
+            return record_type, [FakeTxtRecord("v=spf1 include:_spf.example.com -all")], None
+        if record_type == "MX":
+            return record_type, [FakeMX()], None
+        if record_type in {"DNSKEY", "DS"}:
+            return record_type, [FakeTextRecord("record")], None
+        return record_type, [], None
+
+    monkeypatch.setattr(server, "_resolve_type", fake_resolve)
+    result = await server.domain_txt("example.com")
+    assert result["spf"] == ["v=spf1 include:_spf.example.com -all"]
+    assert result["dmarc"] == ["v=DMARC1; p=reject"]
+    assert result["mx"] == ["10 mail.example.com"]
+    assert result["dnssec"] is True

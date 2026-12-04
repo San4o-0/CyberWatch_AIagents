@@ -125,6 +125,12 @@ TOOLS: dict[str, ToolSpec] = {
             "Читає DNS-записи A, MX і NS домену.",
             _DOMAIN_SCHEMA,
         ),
+        ToolSpec(
+            "domain_txt",
+            "domain",
+            "Читає TXT, SPF, DMARC, MX і DNSSEC для аудиту поштової безпеки домену.",
+            _DOMAIN_SCHEMA,
+        ),
     )
 }
 

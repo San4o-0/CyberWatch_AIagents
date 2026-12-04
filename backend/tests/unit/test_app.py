@@ -16,6 +16,9 @@ def test_api_routes_registered(client: TestClient) -> None:
         "/actions/{action_id}/cancel",
         "/checks",
         "/checks/{check_id}",
+        "/audit",
+        "/audits",
+        "/audits/{audit_id}",
         "/health",
         "/metrics",
     }
