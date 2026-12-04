@@ -31,6 +31,11 @@
 
 ### Added
 
+- Пасивний security posture аудит: `POST /audit`, `/audits`, таблиця `site_audits`.
+- HTTPS/TLS, security headers, cookies, CORS, DNS/SPF/DMARC/DNSSEC, треті сторони й приватність.
+- Новий MCP-інструмент `domain_txt`, розширений `urlscan_result` (security headers/cookies).
+- Vue-вкладка «Аудит сайту», історія аудитів, PDF-друк.
+- Active SQLi/XSS/brute force/packet spoofing не виконуються; lab-режим — окремий етап.
 - Повний MVP CyberWatch за ТЗ: чат, URL/домен/пошта/повідомлення, risk_score, звіт.
 - Власні MCP-сервери `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp` зі strict-схемами,
   тайм-аутами, кодами помилок, кешем і лімітами.

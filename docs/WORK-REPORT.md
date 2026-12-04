@@ -1,7 +1,7 @@
 # CyberWatch — звіт про виконану роботу
 
 - **Версія:** 1.0.0
-- **Дата:** 3 грудня 2026
+- **Дата:** 4 грудня 2026
 - **Репозиторій:** `San4o-0/CyberWatch_AIagents`
 - **Стан:** MVP M1–M10 реалізовано; офлайн-тести й eval-гейт проходять.
 
@@ -22,6 +22,7 @@
 - consent flow для нових сканувань;
 - валідацію пояснень ШІ;
 - повний Vue 3 UI;
+- пасивний security posture аудит сайту;
 - офлайн-evals, CI-гейт, логи, метрики, документацію й release manifest.
 
 ---
@@ -162,8 +163,21 @@ risk_score, untrusted-тексти.
   - HIBP-маскування.
 - `evals/make_fixtures.py` генерує детерміновані фікстури.
 - CI: ruff, format, mypy, pytest, mcp_live, offline evals, frontend build.
-- Оновлено README, CHANGE-SPEC, CHANGELOG, DEMO, ADR-0001…0006, release manifest.
+- Оновлено README, CHANGE-SPEC, CHANGELOG, DEMO, ADR-0001…0007, release manifest.
 - Додано інструкцію відкату й тег-план `v1.0.0`.
+
+### 3.8. Пасивний аудит сайту
+
+- `POST /audit` + історія `/audits`; таблиця `site_audits` (міграція `0002_site_audits`).
+- HTTPS/TLS, HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
+  Permissions-Policy, cookies, CORS, Server/X-Powered-By.
+- RDAP, DNS, SPF, DMARC, DNSSEC; вік домену й репутація.
+- Треті домени/IP, трекери, базова приватність.
+- Потенційні точки входу — лише інформаційно, без payloads.
+- Новий MCP-інструмент `domain_txt`; `urlscan_result` віддає security headers/cookies.
+- Vue-вкладка «Аудит сайту».
+- Активні SQLi/XSS/brute force/packet spoofing не виконуються; для них потрібен
+  окремий авторизований lab-стенд.
 
 ---
 
@@ -191,6 +205,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/auth/register`, `/auth/login`, `/auth/logout` | Акаунти |
 | GET | `/auth/me` | Поточний користувач |
 | POST | `/chat` | Запит агенту |
+| POST | `/audit` | Пасивний security posture аудит |
+| GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода/відмова |
 | GET | `/checks`, `/checks/{id}` | Історія |
 | DELETE | `/checks/{id}` | Видалення |
@@ -236,7 +252,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-218 passed, 4 deselected
+234 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:
@@ -250,7 +266,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ```text
 ruff check .          — All checks passed
 ruff format --check . — 99 files already formatted
-mypy app mcp_servers  — Success: no issues found in 68 source files
+mypy app mcp_servers  — Success: no issues found in 75 source files
 ```
 
 ### Frontend

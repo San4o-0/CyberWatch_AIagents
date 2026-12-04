@@ -43,7 +43,16 @@ docker compose exec backend python -m app.seed
 1. `Чи можна довіряти privat-bank24.com?`
 2. Очікування: сигнал `lookalike_brand`, високий ризик, пояснення про підробку бренду.
 
-## Сценарій 5. Збої та межі
+## Сценарій 5. Пасивний аудит сайту
+
+1. Відкрити вкладку **«Аудит сайту»**.
+2. Ввести `https://example.com`.
+3. Очікування: HTTPS/TLS, security headers, cookies, DNS/SPF/DMARC/DNSSEC,
+   треті сторони, приватність, рекомендації.
+4. У звіті має бути чесне обмеження: SQLi/XSS/brute force/packet spoofing не перевірялися.
+5. Якщо URLScan-скану немає — частина перевірок `unknown`, статус `partial`.
+
+## Сценарій 6. Збої та межі
 
 - `Перевір http://192.168.1.10/admin` → `refused`, зовнішніх викликів немає.
 - Вимкніть ключ VirusTotal у `mcp.env`, перезапустіть backend → `partial`, у звіті

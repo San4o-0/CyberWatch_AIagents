@@ -22,12 +22,15 @@
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
 - JWT-авторизація, історія, видалення, ізоляція користувачів;
-- Vue 3 UI: чат, картка звіту, картка згоди, історія, мобільна верстка;
+- пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
+  DNS/SPF/DMARC/DNSSEC, треті сторони й приватність;
+- Vue 3 UI: чат, картка звіту, картка згоди, аудит сайту, історія, мобільна верстка;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
 - демо-акаунт, ADR, release manifest, інструкція відкату.
 
 Що не входить: Telegram-бот, серверна генерація PDF (є друк/збереження PDF із браузера),
-платний HIBP Core 1.
+платний HIBP Core 1, активні SQLi/XSS/brute-force/packet-spoofing атаки по довільних сайтах
+(для них потрібен окремий авторизований lab-стенд).
 
 ## Стек
 
@@ -145,6 +148,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/auth/register`, `/auth/login`, `/auth/logout` | Акаунти |
 | GET | `/auth/me` | Поточний користувач |
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
+| POST | `/audit` | Пасивний security posture аудит сайту |
+| GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
 | GET | `/checks`, `/checks/{id}`, DELETE `/checks/{id}` | Історія |
 | GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів |

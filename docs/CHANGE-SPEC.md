@@ -29,6 +29,22 @@
 - офлайн-evals і CI-гейт, JSON-логи, `/metrics`, `/health`;
 - ADR, release manifest, інструкція відкату.
 
+## Розширення: пасивний аудит сайту
+
+Додано `/audit` і вкладку «Аудит сайту»:
+
+- HTTPS, TLS-сертифікат;
+- HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
+  Permissions-Policy;
+- прапорці cookies, CORS, Server/X-Powered-By;
+- RDAP, DNS, SPF, DMARC, DNSSEC;
+- сторонні домени/IP, трекери, базова приватність;
+- потенційні точки входу з URLScan — лише інформаційно;
+- окрема таблиця `site_audits`, історія `/audits`.
+
+Це пасивний режим: backend не відкриває сторінку й не надсилає атакуючі payloads.
+SQL injection, XSS, brute force, packet spoofing і port scan не перевіряються.
+
 ## Поза обсягом
 
 - Telegram-бот;
