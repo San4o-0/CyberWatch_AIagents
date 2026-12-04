@@ -32,6 +32,7 @@ onUnmounted(() => {
     <nav class="nav">
       <template v-if="auth.isAuthenticated.value">
         <RouterLink to="/">Чат</RouterLink>
+        <RouterLink to="/audit">Аудит сайту</RouterLink>
         <RouterLink to="/history">Історія</RouterLink>
         <span class="user-email">{{ auth.state.user?.email }}</span>
         <button class="link-button" type="button" @click="logout">Вийти</button>

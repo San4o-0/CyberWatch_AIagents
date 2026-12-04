@@ -1,4 +1,7 @@
 import type {
+  AuditDetail,
+  AuditResponse,
+  AuditSummary,
   ChatResponse,
   CheckDetail,
   CheckSummary,
@@ -90,6 +93,14 @@ export const api = {
   listChecks: () => request<CheckSummary[]>('/checks'),
   getCheck: (id: string) => request<CheckDetail>(`/checks/${id}`),
   deleteCheck: (id: string) => request<void>(`/checks/${id}`, { method: 'DELETE' }),
+  audit: (url: string) =>
+    request<AuditResponse>('/audit', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  listAudits: () => request<AuditSummary[]>('/audits'),
+  getAudit: (id: string) => request<AuditDetail>(`/audits/${id}`),
+  deleteAudit: (id: string) => request<void>(`/audits/${id}`, { method: 'DELETE' }),
 }
 
 export function errorMessage(error: unknown): string {

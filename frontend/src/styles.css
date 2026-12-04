@@ -1007,3 +1007,155 @@ blockquote {
     box-shadow: none;
   }
 }
+
+/* Audit */
+
+.audit-form {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  margin: 0 0 10px;
+}
+
+.audit-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.audit-form input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.14);
+}
+
+.audit-note {
+  margin: 0 0 20px;
+  padding: 10px 12px;
+  border: 1px dashed #c9d9ea;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.audit-report {
+  width: 100%;
+}
+
+.audit-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.audit-count {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.audit-count.pass {
+  color: var(--green);
+  background: #e9f8f0;
+}
+
+.audit-count.warn {
+  color: var(--amber);
+  background: #fff6e5;
+}
+
+.audit-count.fail {
+  color: var(--red);
+  background: #fff0ee;
+}
+
+.audit-count.unknown {
+  color: #5a6b82;
+  background: #eef2f6;
+}
+
+.audit-check-list,
+.audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  line-height: 1.5;
+}
+
+.audit-check {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 9px 0;
+  border-bottom: 1px solid #edf1f5;
+}
+
+.audit-check:last-child {
+  border-bottom: 0;
+}
+
+.audit-check p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.audit-status {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.audit-status-pass {
+  color: var(--green);
+  background: #e9f8f0;
+}
+
+.audit-status-warn {
+  color: var(--amber);
+  background: #fff6e5;
+}
+
+.audit-status-fail {
+  color: var(--red);
+  background: #fff0ee;
+}
+
+.audit-status-unknown {
+  color: #5a6b82;
+  background: #eef2f6;
+}
+
+.audit-list li {
+  padding: 7px 0;
+  border-bottom: 1px solid #edf1f5;
+  font-size: 0.9rem;
+}
+
+.audit-list li:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .audit-form {
+    flex-direction: column;
+  }
+
+  .audit-check {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+}

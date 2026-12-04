@@ -9,6 +9,8 @@ export type RunStatus =
   | 'refused'
   | 'failed'
 
+export type AuditCheckStatus = 'pass' | 'warn' | 'fail' | 'unknown'
+
 export interface Finding {
   signal_id: string
   text: string
@@ -31,7 +33,7 @@ export interface PendingAction {
   target_display: string
   explanation: string
   expires_at: string | null
-  state?: 'pending' | 'polling'
+  state: string
 }
 
 export interface ScanResult {
@@ -75,6 +77,48 @@ export interface CheckSummary {
 
 export interface CheckDetail extends CheckSummary {
   report: Report
+}
+
+export interface AuditCheck {
+  id: string
+  category: string
+  title: string
+  status: AuditCheckStatus
+  details: string
+  source: string
+}
+
+export interface AuditReport {
+  risk_level: RiskLevel
+  summary: string
+  checks: AuditCheck[]
+  privacy: string[]
+  potential_inputs: string[]
+  recommendations: string[]
+  limitations: string
+  sources: string[]
+}
+
+export interface AuditResponse {
+  audit_id: string | null
+  status: RunStatus
+  target_display: string
+  report: AuditReport | null
+  warnings: string[]
+  trace_id: string
+}
+
+export interface AuditSummary {
+  id: string
+  target_display: string
+  risk_level: RiskLevel
+  status: RunStatus
+  sources: string[]
+  created_at: string
+}
+
+export interface AuditDetail extends AuditSummary {
+  report: AuditReport
 }
 
 export interface User {
