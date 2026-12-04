@@ -39,7 +39,30 @@
     "leaks": 0,
     "failures": []
   },
+  "agent": {
+    "mode": "deterministic agent on recorded service responses",
+    "runs": 65,
+    "intents": {
+      "total": 25,
+      "exact_match": 1.0,
+      "extra_call_rate": 0.0,
+      "failures": []
+    },
+    "urls": {
+      "total": 40,
+      "accuracy": 1.0,
+      "malicious_low": 0,
+      "failures": []
+    },
+    "latency_p95_s": 0.1,
+    "avg_cost_usd": 0.0
+  },
   "gates": {
+    "agent_tool_selection": true,
+    "agent_extra_calls": true,
+    "agent_malicious_low": true,
+    "agent_latency_p95": true,
+    "agent_avg_cost": true,
     "intent_accuracy": true,
     "extra_service_rate": true,
     "malicious_low": true,
