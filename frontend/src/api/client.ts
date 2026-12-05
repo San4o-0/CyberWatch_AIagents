@@ -5,8 +5,10 @@ import type {
   ChatResponse,
   CheckDetail,
   CheckSummary,
+  LabDetail,
   LabResponse,
   LabStatus,
+  LabSummary,
   TokenResponse,
   User,
 } from './types'
@@ -109,6 +111,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ target }),
     }),
+  listLabScans: () => request<LabSummary[]>('/lab/scans'),
+  getLabScan: (id: string) => request<LabDetail>(`/lab/scans/${id}`),
+  deleteLabScan: (id: string) => request<void>(`/lab/scans/${id}`, { method: 'DELETE' }),
 }
 
 export function errorMessage(error: unknown): string {

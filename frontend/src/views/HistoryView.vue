@@ -1,18 +1,35 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { api, errorMessage } from '../api/client'
-import type { CheckDetail, CheckSummary } from '../api/types'
+import type {
+  AuditDetail,
+  AuditSummary,
+  CheckDetail,
+  CheckSummary,
+  LabDetail,
+  LabSummary,
+} from '../api/types'
+import AuditReportCard from '../components/AuditReportCard.vue'
+import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
 
+type Tab = 'checks' | 'audits' | 'lab'
+
+const activeTab = ref<Tab>('checks')
 const checks = ref<CheckSummary[]>([])
+const audits = ref<AuditSummary[]>([])
+const labScans = ref<LabSummary[]>([])
 const loading = ref(true)
-const error = ref('')
-const selected = ref<CheckDetail | null>(null)
 const detailLoading = ref(false)
+const error = ref('')
 const deletingId = ref<string | null>(null)
+
+const selectedCheck = ref<CheckDetail | null>(null)
+const selectedAudit = ref<AuditDetail | null>(null)
+const selectedLab = ref<LabDetail | null>(null)
 
 const kindLabels: Record<CheckSummary['kind'], string> = {
   url: 'Посилання',
@@ -20,6 +37,12 @@ const kindLabels: Record<CheckSummary['kind'], string> = {
   email: 'Пошта',
   message: 'Повідомлення',
 }
+
+const counts = computed(() => ({
+  checks: checks.value.length,
+  audits: audits.value.length,
+  lab: labScans.value.length,
+}))
 
 function formatDate(value: string): string {
   try {
@@ -35,11 +58,23 @@ function formatDate(value: string): string {
   }
 }
 
+function clearSelection(): void {
+  selectedCheck.value = null
+  selectedAudit.value = null
+  selectedLab.value = null
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     checks.value = await api.listChecks()
+    audits.value = await api.listAudits()
+    try {
+      labScans.value = await api.listLabScans()
+    } catch {
+      labScans.value = []
+    }
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -47,11 +82,12 @@ async function load(): Promise<void> {
   }
 }
 
-async function open(check: CheckSummary): Promise<void> {
+async function openCheck(check: CheckSummary): Promise<void> {
   detailLoading.value = true
   error.value = ''
+  clearSelection()
   try {
-    selected.value = await api.getCheck(check.id)
+    selectedCheck.value = await api.getCheck(check.id)
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -59,14 +95,67 @@ async function open(check: CheckSummary): Promise<void> {
   }
 }
 
-async function remove(check: CheckSummary): Promise<void> {
+async function openAudit(audit: AuditSummary): Promise<void> {
+  detailLoading.value = true
+  error.value = ''
+  clearSelection()
+  try {
+    selectedAudit.value = await api.getAudit(audit.id)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function openLab(scan: LabSummary): Promise<void> {
+  detailLoading.value = true
+  error.value = ''
+  clearSelection()
+  try {
+    selectedLab.value = await api.getLabScan(scan.id)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function removeCheck(check: CheckSummary): Promise<void> {
   if (!window.confirm(`Видалити перевірку «${check.target_display}»?`)) return
   deletingId.value = check.id
-  error.value = ''
   try {
     await api.deleteCheck(check.id)
     checks.value = checks.value.filter((item) => item.id !== check.id)
-    if (selected.value?.id === check.id) selected.value = null
+    if (selectedCheck.value?.id === check.id) clearSelection()
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    deletingId.value = null
+  }
+}
+
+async function removeAudit(audit: AuditSummary): Promise<void> {
+  if (!window.confirm(`Видалити аудит «${audit.target_display}»?`)) return
+  deletingId.value = audit.id
+  try {
+    await api.deleteAudit(audit.id)
+    audits.value = audits.value.filter((item) => item.id !== audit.id)
+    if (selectedAudit.value?.id === audit.id) clearSelection()
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    deletingId.value = null
+  }
+}
+
+async function removeLab(scan: LabSummary): Promise<void> {
+  if (!window.confirm(`Видалити lab-скан «${scan.target_display}»?`)) return
+  deletingId.value = scan.id
+  try {
+    await api.deleteLabScan(scan.id)
+    labScans.value = labScans.value.filter((item) => item.id !== scan.id)
+    if (selectedLab.value?.id === scan.id) clearSelection()
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -83,53 +172,153 @@ onMounted(load)
       <div>
         <p class="eyebrow">Особистий журнал</p>
         <h1>Мої перевірки</h1>
-        <p class="muted">Тут зберігаються лише ваші перевірки. Повний звіт можна відкрити або видалити.</p>
+        <p class="muted">
+          Тут зберігаються лише ваші дані: перевірки, пасивні аудити й lab-скани.
+        </p>
       </div>
       <button class="secondary-button" type="button" :disabled="loading" @click="load">
         Оновити
       </button>
     </header>
 
+    <div class="history-tabs">
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'checks' }"
+        type="button"
+        @click="activeTab = 'checks'"
+      >
+        Перевірки <span>{{ counts.checks }}</span>
+      </button>
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'audits' }"
+        type="button"
+        @click="activeTab = 'audits'"
+      >
+        Аудити <span>{{ counts.audits }}</span>
+      </button>
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'lab' }"
+        type="button"
+        @click="activeTab = 'lab'"
+      >
+        Lab <span>{{ counts.lab }}</span>
+      </button>
+    </div>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">Завантажую історію…</p>
 
-    <div v-else-if="checks.length === 0" class="empty-state">
-      <span class="empty-icon" aria-hidden="true">◎</span>
-      <h2>Поки що порожньо</h2>
-      <p class="muted">Перейдіть у чат і перевірте перше посилання, домен, пошту або повідомлення.</p>
-      <RouterLink class="primary-button" to="/">Перейти в чат</RouterLink>
-    </div>
-
-    <ul v-else class="history-list">
-      <li v-for="check in checks" :key="check.id" class="history-item">
-        <button class="history-main" type="button" @click="open(check)">
-          <span class="history-kind">{{ kindLabels[check.kind] }}</span>
-          <span class="history-target">{{ check.target_display }}</span>
-          <span class="history-date">{{ formatDate(check.created_at) }}</span>
-        </button>
-        <div class="history-side">
-          <RiskBadge :level="check.risk_level" compact />
-          <button
-            class="icon-button"
-            type="button"
-            :disabled="deletingId === check.id"
-            aria-label="Видалити перевірку"
-            @click="remove(check)"
-          >
-            ×
-          </button>
+    <template v-else>
+      <div v-if="activeTab === 'checks'">
+        <div v-if="checks.length === 0" class="empty-state">
+          <span class="empty-icon" aria-hidden="true">◎</span>
+          <h2>Поки що порожньо</h2>
+          <p class="muted">Перейдіть у чат і перевірте перше посилання, домен, пошту або повідомлення.</p>
+          <RouterLink class="primary-button" to="/">Перейти в чат</RouterLink>
         </div>
-      </li>
-    </ul>
+        <ul v-else class="history-list">
+          <li v-for="check in checks" :key="check.id" class="history-item">
+            <button class="history-main" type="button" @click="openCheck(check)">
+              <span class="history-kind">{{ kindLabels[check.kind] }}</span>
+              <span class="history-target">{{ check.target_display }}</span>
+              <span class="history-date">{{ formatDate(check.created_at) }}</span>
+            </button>
+            <div class="history-side">
+              <RiskBadge :level="check.risk_level" compact />
+              <button
+                class="icon-button"
+                type="button"
+                :disabled="deletingId === check.id"
+                aria-label="Видалити перевірку"
+                @click="removeCheck(check)"
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
 
-    <div v-if="selected || detailLoading" class="modal-backdrop" @click.self="selected = null">
+      <div v-else-if="activeTab === 'audits'">
+        <div v-if="audits.length === 0" class="empty-state">
+          <span class="empty-icon" aria-hidden="true">◇</span>
+          <h2>Аудитів ще немає</h2>
+          <p class="muted">Перейдіть у вкладку «Аудит сайту» і перевірте перший домен.</p>
+          <RouterLink class="primary-button" to="/audit">Перейти до аудиту</RouterLink>
+        </div>
+        <ul v-else class="history-list">
+          <li v-for="audit in audits" :key="audit.id" class="history-item">
+            <button class="history-main" type="button" @click="openAudit(audit)">
+              <span class="history-kind">Аудит</span>
+              <span class="history-target">{{ audit.target_display }}</span>
+              <span class="history-date">{{ formatDate(audit.created_at) }}</span>
+            </button>
+            <div class="history-side">
+              <RiskBadge :level="audit.risk_level" compact />
+              <button
+                class="icon-button"
+                type="button"
+                :disabled="deletingId === audit.id"
+                aria-label="Видалити аудит"
+                @click="removeAudit(audit)"
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div v-else>
+        <div v-if="labScans.length === 0" class="empty-state">
+          <span class="empty-icon" aria-hidden="true">△</span>
+          <h2>Lab-сканів ще немає</h2>
+          <p class="muted">Увімкніть lab-профіль і запустіть ZAP проти Juice Shop.</p>
+          <RouterLink class="primary-button" to="/lab">Перейти в Lab</RouterLink>
+        </div>
+        <ul v-else class="history-list">
+          <li v-for="scan in labScans" :key="scan.id" class="history-item">
+            <button class="history-main" type="button" @click="openLab(scan)">
+              <span class="history-kind">Lab</span>
+              <span class="history-target">{{ scan.target_display }}</span>
+              <span class="history-date">{{ formatDate(scan.created_at) }}</span>
+            </button>
+            <div class="history-side">
+              <RiskBadge :level="scan.risk_level" compact />
+              <button
+                class="icon-button"
+                type="button"
+                :disabled="deletingId === scan.id"
+                aria-label="Видалити lab-скан"
+                @click="removeLab(scan)"
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </template>
+
+    <div v-if="selectedCheck || selectedAudit || selectedLab || detailLoading" class="modal-backdrop" @click.self="clearSelection">
       <div class="modal" role="dialog" aria-modal="true" aria-label="Повний звіт">
-        <button class="modal-close" type="button" aria-label="Закрити" @click="selected = null">×</button>
+        <button class="modal-close" type="button" aria-label="Закрити" @click="clearSelection">×</button>
         <p v-if="detailLoading" class="muted">Завантажую звіт…</p>
-        <template v-else-if="selected">
-          <p class="eyebrow">{{ kindLabels[selected.kind] }} · {{ formatDate(selected.created_at) }}</p>
-          <h2 class="break-all">{{ selected.target_display }}</h2>
-          <ReportCard :report="selected.report" />
+        <template v-else-if="selectedCheck">
+          <p class="eyebrow">{{ kindLabels[selectedCheck.kind] }} · {{ formatDate(selectedCheck.created_at) }}</p>
+          <h2 class="break-all">{{ selectedCheck.target_display }}</h2>
+          <ReportCard :report="selectedCheck.report" />
+        </template>
+        <template v-else-if="selectedAudit">
+          <p class="eyebrow">Аудит · {{ formatDate(selectedAudit.created_at) }}</p>
+          <AuditReportCard :report="selectedAudit.report" :target="selectedAudit.target_display" />
+        </template>
+        <template v-else-if="selectedLab">
+          <p class="eyebrow">Lab · {{ formatDate(selectedLab.created_at) }}</p>
+          <LabReportCard :report="selectedLab.report" :target="selectedLab.target_display" />
         </template>
       </div>
     </div>

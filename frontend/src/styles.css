@@ -1189,3 +1189,45 @@ blockquote {
 .lab-report {
   width: 100%;
 }
+
+.history-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+
+.history-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  padding: 8px 13px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.history-tab span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #edf3fa;
+  color: #49617c;
+  font-size: 0.7rem;
+}
+
+.history-tab.active {
+  border-color: var(--blue);
+  color: var(--blue-dark);
+  background: #f2f7ff;
+}
+
+.history-tab.active span {
+  background: var(--blue);
+  color: #fff;
+}

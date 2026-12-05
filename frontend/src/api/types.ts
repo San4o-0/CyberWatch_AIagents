@@ -160,6 +160,18 @@ export interface LabResponse {
   trace_id: string
 }
 
+export interface LabSummary {
+  id: string
+  target_display: string
+  risk_level: RiskLevel
+  status: RunStatus
+  created_at: string
+}
+
+export interface LabDetail extends LabSummary {
+  report: LabReport
+}
+
 export interface User {
   id: string
   email: string

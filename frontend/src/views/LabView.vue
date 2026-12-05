@@ -2,8 +2,8 @@
 import { onMounted, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
-import type { LabAlert, LabReport, RiskLevel } from '../api/types'
-import RiskBadge from '../components/RiskBadge.vue'
+import type { LabReport } from '../api/types'
+import LabReportCard from '../components/LabReportCard.vue'
 
 const enabled = ref(false)
 const targets = ref<string[]>([])
@@ -13,32 +13,6 @@ const error = ref('')
 const report = ref<LabReport | null>(null)
 const warnings = ref<string[]>([])
 const status = ref('')
-
-const riskLabels: Record<string, string> = {
-  High: 'Високий',
-  Medium: 'Середній',
-  Low: 'Низький',
-  Informational: 'Інформаційний',
-}
-
-function alertLevel(risk: string): RiskLevel {
-  const value = risk.toLowerCase()
-  if (value === 'high') return 'high'
-  if (value === 'medium') return 'medium'
-  if (value === 'low') return 'low'
-  return 'unknown'
-}
-
-function formatRisk(risk: string): string {
-  return riskLabels[risk] ?? risk
-}
-
-function formatAlert(alert: LabAlert): string {
-  const parts = [alert.name]
-  if (alert.parameter) parts.push(`параметр: ${alert.parameter}`)
-  if (alert.cwe_id) parts.push(`CWE-${alert.cwe_id}`)
-  return parts.join(' · ')
-}
 
 async function loadStatus(): Promise<void> {
   try {
@@ -118,50 +92,17 @@ onMounted(loadStatus)
       <p class="muted small">
         Дозволені цілі: <code v-for="item in targets" :key="item">{{ item }}</code>
       </p>
-      <p v-if="warnings.length" class="muted small">{{ warnings.join('; ') }}</p>
     </template>
 
+    <p v-if="warnings.length" class="muted small">{{ warnings.join('; ') }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">
       ZAP виконує spider та active scan. Це може зайняти до 90 секунд.
     </p>
 
-    <article v-if="report" class="report-card lab-report">
-      <header class="report-head">
-        <div>
-          <p class="eyebrow">Результат lab-скану</p>
-          <h2 class="break-all">{{ report.target }}</h2>
-        </div>
-        <RiskBadge :level="report.risk_level" />
-      </header>
-      <p class="report-summary">{{ report.summary }}</p>
-      <p v-if="status === 'partial'" class="error">
-        Скан не завершився повністю; результати часткові.
-      </p>
-
-      <section class="report-section">
-        <h3>Сповіщення ZAP</h3>
-        <p v-if="report.alerts.length === 0" class="muted">
-          ZAP не повернув сповіщень. Це не гарантує відсутності вразливостей.
-        </p>
-        <ul v-else class="audit-check-list">
-          <li v-for="(alert, index) in report.alerts" :key="`${alert.plugin_id}-${index}`" class="audit-check">
-            <RiskBadge :level="alertLevel(alert.risk)" compact />
-            <div>
-              <strong>{{ formatAlert(alert) }}</strong>
-              <span class="source-tag">{{ formatRisk(alert.risk) }}</span>
-              <span v-if="alert.confidence" class="source-tag">confidence {{ alert.confidence }}</span>
-              <p v-if="alert.url" class="break-all">{{ alert.url }}</p>
-              <p v-if="alert.solution" class="muted">{{ alert.solution }}</p>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <section class="report-section">
-        <h3>Обмеження</h3>
-        <p class="muted">{{ report.limitations }}</p>
-      </section>
-    </article>
+    <p v-if="status === 'partial' && report" class="error">
+      Скан не завершився повністю; результати часткові.
+    </p>
+    <LabReportCard v-if="report" :report="report" />
   </section>
 </template>

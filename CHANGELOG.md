@@ -38,6 +38,7 @@
 - URLScan submit для аудиту — лише з явним `allow_urlscan`, типово `unlisted`.
 - Ізольований lab-режим: Juice Shop + ZAP, allowlist, `LAB_MODE=false` за замовчуванням.
 - `POST /lab/scan`, історія lab-сканів, Vue-вкладка Lab.
+- Об'єднана історія: перевірки, аудити й lab-скани в одному UI.
 - Docker hardening: non-root backend, nginx-unprivileged, loopback-порти, healthcheck,
   `no-new-privileges`, lab-профіль без публічного доступу.
 - Новий MCP-інструмент `domain_txt`, розширений `urlscan_result` (security headers/cookies).
