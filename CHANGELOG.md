@@ -34,7 +34,12 @@
 - Пасивний security posture аудит: `POST /audit`, `/audits`, таблиця `site_audits`.
 - HTTPS/TLS, security headers, cookies, CORS, DNS/SPF/DMARC/DNSSEC, треті сторони й приватність.
 - Трекери за категоріями, ASN/хостинг, DNS- і MX-провайдери.
+- HIBP breach severity: DataClasses, дати, verified/sensitive, окремі findings і поради.
 - URLScan submit для аудиту — лише з явним `allow_urlscan`, типово `unlisted`.
+- Ізольований lab-режим: Juice Shop + ZAP, allowlist, `LAB_MODE=false` за замовчуванням.
+- `POST /lab/scan`, історія lab-сканів, Vue-вкладка Lab.
+- Docker hardening: non-root backend, nginx-unprivileged, loopback-порти, healthcheck,
+  `no-new-privileges`, lab-профіль без публічного доступу.
 - Новий MCP-інструмент `domain_txt`, розширений `urlscan_result` (security headers/cookies).
 - Vue-вкладка «Аудит сайту», історія аудитів, PDF-друк.
 - Active SQLi/XSS/brute force/packet spoofing не виконуються; lab-режим — окремий етап.

@@ -36,7 +36,8 @@ docker compose exec backend python -m app.seed
 
 1. `Перевір мою пошту test@hibp-integration-tests.com на витоки`.
 2. Очікування: перелік витоків, дати, типи даних, поради; у звіті маска `t***@...`,
-   повної адреси немає.
+   повної адреси немає. Якщо у витоку були паролі — окремий high/medium сигнал
+   і рекомендація змінити пароль.
 
 ## Сценарій 4. Домен і бренд
 
@@ -54,7 +55,18 @@ docker compose exec backend python -m app.seed
    і повторити; сканування буде `unlisted`, зі скриншотом і security headers.
 6. Без checkbox частина перевірок `unknown`, статус `partial`.
 
-## Сценарій 6. Збої та межі
+## Сценарій 6. Lab-скан ZAP
+
+1. У `.env`: `LAB_MODE=true`, `LAB_TARGETS=http://juice-shop:3000`,
+   `ZAP_API_URL=http://zap:8080`, `ZAP_API_KEY=cyberwatch-lab`.
+2. `docker compose --profile lab up -d juice-shop zap`
+3. `docker compose restart backend`
+4. Відкрити вкладку **Lab** → `http://juice-shop:3000` → «Запустити lab-скан».
+5. Очікування: ZAP spider + active scan, alerts (SQLi/XSS тощо), risk level.
+6. Ввести `https://example.com` → `403`, ZAP не запускається.
+7. Вимкнути `LAB_MODE` → вкладка показує, що lab вимкнений; `/lab/scan` → `404`.
+
+## Сценарій 7. Збої та межі
 
 - `Перевір http://192.168.1.10/admin` → `refused`, зовнішніх викликів немає.
 - Вимкніть ключ VirusTotal у `mcp.env`, перезапустіть backend → `partial`, у звіті

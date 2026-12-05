@@ -1,0 +1,118 @@
+# Docker: безпечний запуск CyberWatch
+
+## Що підготовлено
+
+- `backend` — non-root користувач `cyberwatch`;
+- `frontend` — `nginx-unprivileged`, слухає `8080` всередині контейнера;
+- PostgreSQL без відкритого назовні порту;
+- усі host-порти прив'язані до `127.0.0.1`;
+- `security_opt: no-new-privileges:true`;
+- healthcheck для PostgreSQL, backend і frontend;
+- ключі сервісів — через Docker secret `mcp_env` (`mcp.env`);
+- lab-профіль (`juice-shop`, `zap`) вимкнений за замовчуванням і доступний лише на loopback.
+
+## Підготовка
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item mcp.env.example mcp.env
+```
+
+Заповніть:
+
+- `SECRET_KEY` — довгий випадковий рядок;
+- `POSTGRES_PASSWORD` — не залишайте `cyberwatch` для чогось, крім локальної демонстрації;
+- `VIRUSTOTAL_API_KEY`, `URLSCAN_API_KEY`, `HIBP_API_KEY` — у `mcp.env`;
+- `OPENAI_API_KEY` — у `.env`, якщо потрібен ШІ;
+- `ZAP_API_KEY`, якщо будете використовувати lab.
+
+`.env` і `mcp.env` уже в `.gitignore`.
+
+## Перевірка конфігурації без запуску
+
+```powershell
+docker compose config --quiet
+docker compose --profile lab config --quiet
+```
+
+Обидві команди мають завершитися без помилок.
+
+## Звичайний запуск
+
+```powershell
+docker compose build
+docker compose up -d
+docker compose exec backend python -m app.seed
+```
+
+Перевірка:
+
+```powershell
+docker compose ps
+curl http://127.0.0.1:8000/health
+```
+
+- Frontend: http://127.0.0.1:8080
+- API: http://127.0.0.1:8000
+- Демо: `demo@cyberwatch.com` / `CyberWatch2026!`
+
+## Lab-профіль
+
+```powershell
+# у .env:
+# LAB_MODE=true
+# LAB_TARGETS=http://juice-shop:3000
+# ZAP_API_URL=http://zap:8080
+# ZAP_API_KEY=...
+
+docker compose --profile lab up -d juice-shop zap
+docker compose restart backend
+```
+
+- Juice Shop: `http://127.0.0.1:3000`
+- ZAP API: `http://127.0.0.1:8090` (назовні), всередині мережі — `http://zap:8080`.
+- `LAB_TARGETS` має містити `http://juice-shop:3000` — це ім'я сервісу всередині Docker.
+- Публічні URL та цілі поза allowlist відхиляються.
+
+Не відкривайте порти lab-сервісів на `0.0.0.0` і не використовуйте lab для чужих сайтів.
+
+## Корисні команди
+
+```powershell
+docker compose logs -f backend
+docker compose logs -f frontend
+docker compose exec backend alembic current
+docker compose exec backend python -m app.seed
+```
+
+Зупинка без видалення даних:
+
+```powershell
+docker compose down
+```
+
+Повне видалення разом із БД:
+
+```powershell
+docker compose down -v
+```
+
+## Оновлення
+
+```powershell
+git pull
+docker compose build
+docker compose up -d
+```
+
+Міграції виконуються в entrypoint backend: `alembic upgrade head`.
+
+## Відкат
+
+```powershell
+git checkout v1.0.0
+docker compose build
+docker compose up -d
+```
+
+Якщо міграція несумісна — відновіть дамп БД, зроблений перед оновленням.

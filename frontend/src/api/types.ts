@@ -122,6 +122,44 @@ export interface AuditDetail extends AuditSummary {
   report: AuditReport
 }
 
+export interface LabStatus {
+  enabled: boolean
+  targets: string[]
+  note: string
+}
+
+export interface LabAlert {
+  plugin_id: string | null
+  name: string
+  risk: string
+  confidence: string | null
+  url: string | null
+  parameter: string | null
+  description: string | null
+  solution: string | null
+  cwe_id: string | null
+  wasc_id: string | null
+}
+
+export interface LabReport {
+  target: string
+  risk_level: RiskLevel
+  summary: string
+  alerts: LabAlert[]
+  counts: Record<string, number>
+  limitations: string
+  sources: string[]
+}
+
+export interface LabResponse {
+  scan_id: string | null
+  status: RunStatus
+  target_display: string
+  report: LabReport | null
+  warnings: string[]
+  trace_id: string
+}
+
 export interface User {
   id: string
   email: string

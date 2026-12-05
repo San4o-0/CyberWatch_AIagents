@@ -85,6 +85,28 @@ def template_report(
                         )
                     )
             continue
+        if signal.signal_id == "email_breaches":
+            details = signal.value.get("breach_details")
+            if isinstance(details, list) and details:
+                for item in details:
+                    if not isinstance(item, dict):
+                        continue
+                    name = str(item.get("name") or "невідомий сервіс")
+                    date = str(item.get("breach_date") or "дата невідома")
+                    classes = item.get("data_classes")
+                    class_text = (
+                        ", ".join(str(value) for value in classes)
+                        if isinstance(classes, list)
+                        else "типи даних невідомі"
+                    )
+                    findings.append(
+                        Finding(
+                            signal_id=signal.signal_id,
+                            text=f"{name} ({date}): {class_text}.",
+                            source=signal.source,
+                        )
+                    )
+                continue
         findings.append(
             Finding(
                 signal_id=signal.signal_id,
@@ -93,7 +115,35 @@ def template_report(
             )
         )
 
-    if result.level is RiskLevel.HIGH:
+    email_signal = next(
+        (signal for signal in result.signals if signal.signal_id == "email_breaches"),
+        None,
+    )
+    if kind is CheckKind.EMAIL and email_signal is not None:
+        email_value = email_signal.value
+        if result.level is RiskLevel.HIGH:
+            summary = (
+                "Пошта є у витоках, де були паролі або фінансові дані. "
+                "Змініть пароль у цих сервісах і ввімкніть двофакторну автентифікацію."
+            )
+        elif result.level is RiskLevel.MEDIUM:
+            summary = (
+                "Пошта є у відомих витоках. Перевірте, які саме дані там були, "
+                "і змініть паролі у важливих сервісах."
+            )
+        else:
+            summary = (
+                "Пошта є у витоках, але серед типів даних не було паролів. "
+                "Все одно перевірте налаштування безпеки акаунтів."
+            )
+        if email_value.get("most_recent"):
+            summary += f" Найновіший витік: {email_value['most_recent']}."
+    elif kind is CheckKind.EMAIL and result.level is RiskLevel.LOW:
+        summary = (
+            "HIBP не знайшов цю пошту у відомих витоках. Це не гарантує, "
+            "що акаунт ніколи не був скомпрометований."
+        )
+    elif result.level is RiskLevel.HIGH:
         summary = (
             "Виявлено серйозні ознаки загрози. Не переходьте за посиланням, не вводьте "
             "пароль, код з SMS або дані картки."
@@ -131,6 +181,22 @@ def template_report(
                 "Не переходьте за посиланнями з листів про «термінове оновлення пароля».",
             ]
         )
+    if email_signal is not None:
+        email_value = email_signal.value
+        if email_value.get("has_credentials"):
+            recommendations.append(
+                "У витоках були паролі: змініть пароль на пошті та на всіх сайтах, "
+                "де використовувався той самий пароль."
+            )
+        if email_value.get("has_financial"):
+            recommendations.append(
+                "У витоках були фінансові дані: перевірте операції та зверніться до банку."
+            )
+        if email_value.get("has_identity"):
+            recommendations.append(
+                "У витоках були персональні дані: оновіть пароль, 2FA і перевірте "
+                "підозрілі входи в акаунти."
+            )
     if any(signal.signal_id == "lookalike_brand" for signal in result.signals):
         recommendations.append(
             "Схоже на підробку бренду: перейдіть на офіційний сайт, набравши адресу вручну."
@@ -146,6 +212,11 @@ def template_report(
         )
 
     limitations = DEFAULT_LIMITATIONS
+    if kind is CheckKind.EMAIL and email_signal is not None:
+        limitations += (
+            " HIBP показує лише факти відомих витоків; він не знає, чи це ваш поточний "
+            "пароль і чи змінювали ви його після витоку."
+        )
     if warnings:
         limitations = f"{limitations} Недоступні або неповні джерела: {'; '.join(warnings)}."
 

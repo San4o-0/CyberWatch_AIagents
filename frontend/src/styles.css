@@ -1174,3 +1174,18 @@ blockquote {
   margin-top: 3px;
   accent-color: var(--blue);
 }
+
+.lab-warning {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid #f0c36d;
+  border-radius: 12px;
+  background: #fff8e8;
+  color: #6b4a10;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lab-report {
+  width: 100%;
+}

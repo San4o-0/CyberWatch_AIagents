@@ -12,6 +12,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
   backend:
     build: ./backend
@@ -21,14 +24,24 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cyberwatch}:${POSTGRES_PASSWORD:-cyberwatch}@postgres:5432/${POSTGRES_DB:-cyberwatch}
       MCP_ENV_FILE: /run/secrets/mcp_env
+      LAB_MODE: ${LAB_MODE:-false}
+      LAB_TARGETS: ${LAB_TARGETS:-http://juice-shop:3000}
+      LAB_RATE_LIMIT_PER_HOUR: ${LAB_RATE_LIMIT_PER_HOUR:-5}
+      ZAP_API_URL: ${ZAP_API_URL:-http://zap:8080}
+      ZAP_API_KEY: ${ZAP_API_KEY:-cyberwatch-lab}
+      LAB_SCAN_TIMEOUT_S: ${LAB_SCAN_TIMEOUT_S:-90}
     secrets:
       - mcp_env
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    init: true
     restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test:
         [
@@ -47,8 +60,39 @@ services:
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Lab profile: only local vulnerable target + local ZAP.
+  # Never expose these ports outside the host.
+  juice-shop:
+    profiles: ["lab"]
+    image: bkimminich/juice-shop:latest
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  zap:
+    profiles: ["lab"]
+    image: ghcr.io/zaproxy/zap-stable:latest
+    command: "zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.key=${ZAP_API_KEY:-cyberwatch-lab} -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true"
+    depends_on:
+      - juice-shop
+    ports:
+      - "127.0.0.1:8090:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
 secrets:
   mcp_env:

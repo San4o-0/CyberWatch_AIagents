@@ -146,6 +146,8 @@ risk_score, untrusted-тексти.
 - `/health`: БД, MCP-сервери, модель, ліміти.
 - `/metrics`: запити, статуси, tool calls, 429, partial/failed, cost, latency avg/p95.
 - Rate limit і кеш сервісів.
+- Docker: non-root backend, nginx-unprivileged, loopback-порти, healthcheck,
+  `no-new-privileges`, lab-профіль без публічного доступу.
 
 ### 3.7. Evals, CI, документація, реліз
 
@@ -180,6 +182,26 @@ risk_score, untrusted-тексти.
 - Активні SQLi/XSS/brute force/packet spoofing не виконуються; для них потрібен
   окремий авторизований lab-стенд.
 
+### 3.9. Ізольований lab-режим ZAP
+
+- `LAB_MODE=false` за замовчуванням; активні перевірки тільки на allowlist.
+- Juice Shop + ZAP у Docker-профілі `lab`.
+- `POST /lab/scan`, `/lab/scans`, `/lab/status`, таблиця `lab_scans` (міграція `0003_lab_scans`).
+- ZAP: spider + active scan; backend лише оркеструє, без власних payloads.
+- Публічні URL і цілі поза allowlist → `403`; lab вимкнений → `404`.
+- Ліміт 5 lab-сканів/год; Vue-вкладка Lab із попередженням.
+- Це навчальний стенд, не production-функція.
+
+### 3.10. Аналіз тяжкості витоків HIBP
+
+- Використовуються `DataClasses`, дати, `IsVerified`, `IsSensitive`, `IsSpamList`.
+- `high` — верифікований витік із паролями; `medium` — паролі без verified або
+  фінансові/чутливі дані; `low` — лише email/базові дані або спам.
+- Окремий finding на витік із датою й типами даних.
+- Рекомендації для паролів, фінансових і персональних даних.
+- Сам пароль не запитується й не передається моделі.
+- ADR-0009.
+
 ---
 
 ## 4. Архітектура
@@ -208,6 +230,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/chat` | Запит агенту |
 | POST | `/audit` | Пасивний security posture аудит |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
+| POST | `/lab/scan` | ZAP active scan лише для lab allowlist |
+| GET | `/lab/status`, `/lab/scans` | Стан та історія lab-сканів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода/відмова |
 | GET | `/checks`, `/checks/{id}` | Історія |
 | DELETE | `/checks/{id}` | Видалення |
@@ -253,7 +277,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-239 passed, 4 deselected
+256 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:
@@ -267,7 +291,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ```text
 ruff check .          — All checks passed
 ruff format --check . — 99 files already formatted
-mypy app mcp_servers  — Success: no issues found in 75 source files
+mypy app mcp_servers  - Success: no issues found in 82 source files
 ```
 
 ### Frontend

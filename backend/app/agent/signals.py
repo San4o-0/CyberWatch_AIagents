@@ -227,15 +227,93 @@ def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
     breaches = data.get("breaches")
     if not isinstance(breaches, list) or not breaches:
         return []
-    names = [
-        str(item.get("name")) for item in breaches if isinstance(item, dict) and item.get("name")
-    ]
+
+    details: list[dict[str, Any]] = []
+    for item in breaches[:20]:
+        if not isinstance(item, dict):
+            continue
+        details.append(
+            {
+                "name": item.get("name"),
+                "breach_date": item.get("breach_date"),
+                "data_classes": item.get("data_classes") or [],
+                "is_verified": item.get("is_verified"),
+                "is_sensitive": item.get("is_sensitive"),
+                "is_spam_list": item.get("is_spam_list"),
+                "pwn_count": item.get("pwn_count"),
+            }
+        )
+    if not details:
+        return []
+
+    classes = " ".join(
+        str(value).lower() for item in details for value in (item.get("data_classes") or [])
+    )
+    has_credentials = any(
+        marker in classes
+        for marker in (
+            "password",
+            "password hints",
+            "security questions",
+            "auth tokens",
+            "credentials",
+        )
+    )
+    has_financial = any(
+        marker in classes for marker in ("credit card", "bank account", "payment", "financial")
+    )
+    has_identity = any(
+        marker in classes
+        for marker in (
+            "email addresses",
+            "phone numbers",
+            "physical addresses",
+            "dates of birth",
+            "passport",
+            "national id",
+        )
+    )
+    verified = any(item.get("is_verified") is True for item in details)
+    sensitive = any(item.get("is_sensitive") is True for item in details)
+    spam_only = all(item.get("is_spam_list") is True for item in details)
+    dates = [str(item.get("breach_date")) for item in details if item.get("breach_date")]
+    most_recent = max(dates) if dates else None
+
+    if spam_only:
+        severity = Impact.LOW
+        reason = "лише спам-список"
+    elif has_credentials and verified:
+        severity = Impact.HIGH
+        reason = "у витоку були паролі/секрети, витік верифікований"
+    elif has_credentials:
+        severity = Impact.MEDIUM
+        reason = "у витоку були паролі/секрети"
+    elif has_financial or sensitive:
+        severity = Impact.MEDIUM
+        reason = "у витоку були фінансові або чутливі дані"
+    else:
+        severity = Impact.LOW
+        reason = "у витоку були лише базові дані"
+
+    names = [str(item.get("name")) for item in details if item.get("name")]
     return [
         _signal(
             "email_breaches",
             "HIBP",
-            Impact.MEDIUM,
-            {"count": len(breaches), "breaches": names[:10]},
+            severity,
+            {
+                "count": len(details),
+                "breaches": names[:10],
+                "breach_details": details[:10],
+                "has_credentials": has_credentials,
+                "has_financial": has_financial,
+                "has_identity": has_identity,
+                "verified": verified,
+                "sensitive": sensitive,
+                "spam_only": spam_only,
+                "most_recent": most_recent,
+                "severity_reason": reason,
+            },
         )
     ]
 

@@ -19,19 +19,20 @@
 - VirusTotal і URLScan: читання наявних звітів, submit лише після згоди;
 - домен: RDAP, DNS, VirusTotal, lookalike-аналіз;
 - HIBP: витоки, маска й хеш пошти, без повної адреси в моделі/логах/БД;
+- аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
 - JWT-авторизація, історія, видалення, ізоляція користувачів;
 - пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
   DNS/SPF/DMARC/DNSSEC, треті сторони й приватність;
 - URLScan submit для аудиту — лише з явним checkbox `allow_urlscan`, `unlisted`;
-- Vue 3 UI: чат, картка звіту, картка згоди, аудит сайту, історія, мобільна верстка;
+- Vue 3 UI: чат, картка звіту, картка згоди, аудит сайту, Lab, історія, мобільна верстка;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
 - демо-акаунт, ADR, release manifest, інструкція відкату.
 
 Що не входить: Telegram-бот, серверна генерація PDF (є друк/збереження PDF із браузера),
-платний HIBP Core 1, активні SQLi/XSS/brute-force/packet-spoofing атаки по довільних сайтах
-(для них потрібен окремий авторизований lab-стенд).
+платний HIBP Core 1, активні SQLi/XSS/brute-force/packet-spoofing атаки по довільних сайтах.
+Активні перевірки доступні лише в ізольованому lab-режимі з Juice Shop + ZAP.
 
 ## Стек
 
@@ -66,10 +67,29 @@ docker compose exec backend python -m app.seed
 - Frontend: http://localhost:8080
 - API: http://localhost:8000 (документація — `/docs`, health — `/health`)
 - Демо-акаунт: `demo@cyberwatch.com` / `CyberWatch2026!`
+- Docker-деталі: [docs/DOCKER.md](docs/DOCKER.md)
 
 Ключі VirusTotal, URLScan і HIBP пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
 `.env` і `mcp.env` у Git не потрапляють. Без ключів застосунок працює в чесному режимі
 деградації: джерела позначаються як недоступні, звіт — `partial`.
+
+## Lab-режим (тільки локально)
+
+Активний SQLi/XSS-скан ZAP доступний лише для Juice Shop і вимкнений за замовчуванням.
+
+```powershell
+# у .env:
+# LAB_MODE=true
+# LAB_TARGETS=http://juice-shop:3000
+# ZAP_API_URL=http://zap:8080
+# ZAP_API_KEY=cyberwatch-lab
+
+docker compose --profile lab up -d juice-shop zap
+docker compose restart backend
+```
+
+Далі — вкладка **Lab** у frontend. Публічні сайти та URL поза allowlist
+відхиляються. Деталі: [docs/adr/0008-lab-mode.md](docs/adr/0008-lab-mode.md).
 
 ## Локальна розробка
 
@@ -151,6 +171,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
 | POST | `/audit` | Пасивний security posture аудит сайту |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
+| POST | `/lab/scan` | ZAP active scan лише для lab allowlist |
+| GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан та історія lab-сканів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
 | GET | `/checks`, `/checks/{id}`, DELETE `/checks/{id}` | Історія |
 | GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів |

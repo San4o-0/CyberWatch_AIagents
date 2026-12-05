@@ -5,6 +5,8 @@ import type {
   ChatResponse,
   CheckDetail,
   CheckSummary,
+  LabResponse,
+  LabStatus,
   TokenResponse,
   User,
 } from './types'
@@ -101,6 +103,12 @@ export const api = {
   listAudits: () => request<AuditSummary[]>('/audits'),
   getAudit: (id: string) => request<AuditDetail>(`/audits/${id}`),
   deleteAudit: (id: string) => request<void>(`/audits/${id}`, { method: 'DELETE' }),
+  labStatus: () => request<LabStatus>('/lab/status'),
+  labScan: (target: string) =>
+    request<LabResponse>('/lab/scan', {
+      method: 'POST',
+      body: JSON.stringify({ target }),
+    }),
 }
 
 export function errorMessage(error: unknown): string {

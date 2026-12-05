@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     mcp_env_file: str = "../mcp.env"
     mcp_autostart: bool = True
 
+    lab_mode: bool = False
+    lab_targets: str = "http://juice-shop:3000"
+    lab_rate_limit_per_hour: int = 5
+    zap_api_url: str = "http://zap:8080"
+    zap_api_key: str = "cyberwatch-lab"
+    lab_scan_timeout_s: int = 90
+
     agent_max_tool_calls: int = 8
     agent_max_model_steps: int = 4
     agent_request_timeout_s: int = 90
