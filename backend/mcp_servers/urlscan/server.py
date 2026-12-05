@@ -236,6 +236,11 @@ async def urlscan_result(uuid: str) -> dict[str, Any]:
     initial_host = _host(str(submitted_url))
     final_host = _host(str(final_url))
     redirect_hosts = {_host(value) for value in redirects if _host(value)}
+    page_info = {
+        key: page.get(key)
+        for key in ("asn", "asnname", "country", "ip", "server", "status")
+        if page.get(key) is not None
+    }
 
     return {
         "ready": True,
@@ -243,6 +248,7 @@ async def urlscan_result(uuid: str) -> dict[str, Any]:
         "submitted_url": submitted_url,
         "final_url": final_url,
         "final_domain": page.get("domain") or final_host,
+        "page_info": page_info,
         "redirects": redirects,
         "redirected_to_other_domain": bool(redirect_hosts - {initial_host})
         or (bool(initial_host and final_host and initial_host != final_host)),

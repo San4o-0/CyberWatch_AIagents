@@ -172,7 +172,8 @@ risk_score, untrusted-тексти.
 - HTTPS/TLS, HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
   Permissions-Policy, cookies, CORS, Server/X-Powered-By.
 - RDAP, DNS, SPF, DMARC, DNSSEC; вік домену й репутація.
-- Треті домени/IP, трекери, базова приватність.
+- Треті домени/IP, трекери за категоріями (аналітика, реклама, соцмережі, CDN,
+  платежі, моніторинг), ASN/хостинг, DNS- і MX-провайдери.
 - Потенційні точки входу — лише інформаційно, без payloads.
 - Новий MCP-інструмент `domain_txt`; `urlscan_result` віддає security headers/cookies.
 - Vue-вкладка «Аудит сайту»; URLScan submit — лише з checkbox `allow_urlscan`, `unlisted`.
@@ -252,7 +253,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-236 passed, 4 deselected
+239 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:

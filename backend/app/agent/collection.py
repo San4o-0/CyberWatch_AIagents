@@ -183,7 +183,7 @@ class ToolCaller:
 
         started = time.monotonic()
         service = TOOLS[tool].server
-        key = cache_key(service, cache_target or canonical)
+        key = cache_key(f"{service}:{tool}", cache_target or canonical)
         cached = await get_cached(self.session, key) if self.session is not None else None
         if cached is not None:
             result = ToolResult(ok=True, data={**cached, "cached": True})

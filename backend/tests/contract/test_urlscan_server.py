@@ -108,7 +108,14 @@ async def test_result_security_headers() -> None:
                 200,
                 json={
                     "task": {"url": "https://example.com"},
-                    "page": {"url": "https://example.com", "domain": "example.com"},
+                    "page": {
+                        "url": "https://example.com",
+                        "domain": "example.com",
+                        "asn": "AS15133",
+                        "asnname": "Edgecast Inc.",
+                        "country": "US",
+                        "ip": "93.184.216.34",
+                    },
                     "verdicts": {"overall": {"malicious": False}},
                     "lists": {"domains": ["example.com"], "ips": [], "urls": []},
                     "data": {
@@ -140,6 +147,8 @@ async def test_result_security_headers() -> None:
     assert security["headers"]["strict-transport-security"] == "max-age=31536000"
     assert security["headers"]["x-frame-options"] == "DENY"
     assert security["cookies"] == ["session=abc; Secure; HttpOnly; SameSite=Lax"]
+    assert result["page_info"]["asn"] == "AS15133"
+    assert result["page_info"]["country"] == "US"
 
 
 async def test_result_pending() -> None:

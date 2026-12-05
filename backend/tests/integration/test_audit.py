@@ -71,6 +71,12 @@ def responses() -> dict[str, Any]:
             "domains": ["example.com", "analytics.google-analytics.com"],
             "ips": ["93.184.216.34"],
             "urls": ["https://example.com/search?q=test"],
+            "page_info": {
+                "asn": "AS15133",
+                "asnname": "Edgecast Inc.",
+                "country": "US",
+                "ip": "93.184.216.34",
+            },
         },
         "vt_domain_report": {
             "found": True,
@@ -82,7 +88,10 @@ def responses() -> dict[str, Any]:
             },
         },
         "domain_rdap": {"found": True, "registered_at": "2015-01-01T00:00:00Z"},
-        "domain_dns": {"found": True, "records": {"A": ["93.184.216.34"]}},
+        "domain_dns": {
+            "found": True,
+            "records": {"A": ["93.184.216.34"], "NS": ["ns1.example.com"]},
+        },
         "domain_txt": {
             "found": True,
             "spf": ["v=spf1 -all"],
@@ -116,6 +125,9 @@ async def test_audit_report(db_session: AsyncSession) -> None:
     assert "SQLi" in result.report.limitations
     assert result.report.potential_inputs
     assert result.report.privacy
+    assert any("AS15133" in item for item in result.report.privacy)
+    assert any("ns1.example.com" in item for item in result.report.privacy)
+    assert any("аналітика" in check.details for check in result.report.checks)
 
     audits = (await db_session.scalars(select(SiteAudit).where(SiteAudit.user_id == user.id))).all()
     assert len(audits) == 1

@@ -22,6 +22,7 @@ from app.analysis.risk_score import Impact, RiskResult, RiskSignal, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
 from app.audit.dns import build_dns_checks
 from app.audit.headers import build_header_checks
+from app.audit.privacy import build_tracker_check, privacy_notes
 from app.audit.tls import build_tls_checks
 from app.config import settings
 from app.db.models import SiteAudit
@@ -29,23 +30,6 @@ from app.enums import RiskLevel, RunStatus
 from app.mcp_client.client import McpHub, ToolResult, mcp_hub
 from app.observability.logging import trace_id_var
 from app.schemas.audit import AuditCheck, AuditReport, AuditResponse, CheckStatus
-
-TRACKER_DOMAINS = frozenset(
-    {
-        "google-analytics.com",
-        "googletagmanager.com",
-        "doubleclick.net",
-        "facebook.net",
-        "facebook.com",
-        "hotjar.com",
-        "segment.com",
-        "mixpanel.com",
-        "sentry.io",
-        "clarity.ms",
-        "yandex.ru",
-        "mc.yandex.ru",
-    }
-)
 
 ERROR_TEXT = {
     "rate_limited": "перевищено ліміт запитів",
@@ -172,7 +156,7 @@ class AuditRunner:
         checks.extend(build_dns_checks({**dns_data, **txt_data}))
         checks.extend(_domain_checks(domain_data, rdap_data))
         checks.extend(_reputation_checks(url_data, scan_search, scan_data))
-        checks.extend(_privacy_checks(normalized.host, scan_data))
+        checks.append(build_tracker_check(normalized.host, scan_data))
 
         signals = [
             *vt_url_signals(url_data),
@@ -191,6 +175,7 @@ class AuditRunner:
             answered=answered,
             failed=failed,
             warnings=warnings,
+            privacy=privacy_notes(normalized.host, scan_data, dns_data, txt_data),
         )
         status = _status(result, answered, failed, security)
         if status is RunStatus.PARTIAL and not warnings:
@@ -384,53 +369,6 @@ def _reputation_checks(
     return checks
 
 
-def _privacy_checks(host: str, scan_data: dict[str, Any]) -> list[AuditCheck]:
-    checks: list[AuditCheck] = []
-    domains = [str(item).lower() for item in scan_data.get("domains") or [] if item]
-    third_party = [item for item in domains if item != host and not item.endswith(f".{host}")]
-    trackers = sorted(
-        {
-            item
-            for item in third_party
-            if any(item == suffix or item.endswith(f".{suffix}") for suffix in TRACKER_DOMAINS)
-        }
-    )
-    if trackers:
-        checks.append(
-            _check(
-                "third_party_trackers",
-                "privacy",
-                "Трекери",
-                "warn",
-                "Знайдено сторонні аналітичні/рекламні домени: " + ", ".join(trackers[:10]) + ".",
-                "URLScan",
-            )
-        )
-    elif third_party:
-        checks.append(
-            _check(
-                "third_party_trackers",
-                "privacy",
-                "Треті сторони",
-                "pass",
-                f"Знайдено {len(third_party)} сторонніх доменів, відомих трекерів серед них немає.",
-                "URLScan",
-            )
-        )
-    else:
-        checks.append(
-            _check(
-                "third_party_trackers",
-                "privacy",
-                "Треті сторони",
-                "unknown",
-                "URLScan не повернув список сторонніх доменів.",
-                "URLScan",
-            )
-        )
-    return checks
-
-
 def _audit_signals(checks: list[AuditCheck]) -> list[RiskSignal]:
     mapping = {
         "hsts": Impact.LOW,
@@ -479,23 +417,8 @@ def _report(
     answered: list[str],
     failed: list[str],
     warnings: list[str],
+    privacy: list[str],
 ) -> AuditReport:
-    privacy: list[str] = []
-    domains = [str(item) for item in scan_data.get("domains") or []][:10]
-    ips = [str(item) for item in scan_data.get("ips") or []][:8]
-    if domains:
-        privacy.append("Сторонні домени з URLScan: " + ", ".join(domains))
-    if ips:
-        privacy.append("IP-адреси запитів: " + ", ".join(ips))
-    privacy.extend(
-        [
-            "DNS-резолвер бачить, які домени ви запитуєте; провайдер бачить IP, SNI "
-            "та обсяг трафіку.",
-            "HTTPS приховує вміст, але не завжди приховує hostname; CDN/WAF бачить запити.",
-            "Треті скрипти можуть бачити IP, referrer і cookies; "
-            "обмежуйте їх CSP і блокувальниками.",
-        ]
-    )
     potential_inputs: list[str] = []
     for value in scan_data.get("urls") or []:
         text = str(value)
