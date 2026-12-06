@@ -10,7 +10,7 @@ function printReport(): void {
 </script>
 
 <template>
-  <article class="report-card">
+  <article class="report-card" :class="`report-accent-${report.risk_level}`">
     <header class="report-head">
       <div>
         <p class="eyebrow">Результат перевірки</p>
@@ -20,6 +20,31 @@ function printReport(): void {
     </header>
 
     <p class="report-summary">{{ report.summary }}</p>
+
+    <section class="report-section">
+      <h3>Джерела перевірки</h3>
+      <div v-if="report.sources.length || report.sources_failed?.length" class="source-status-list">
+        <span
+          v-for="source in report.sources"
+          :key="`ok-${source}`"
+          class="source-status source-ok"
+        >
+          <span class="source-dot" aria-hidden="true"></span>
+          {{ source }}
+          <small>відповів</small>
+        </span>
+        <span
+          v-for="source in report.sources_failed ?? []"
+          :key="`fail-${source}`"
+          class="source-status source-fail"
+        >
+          <span class="source-dot" aria-hidden="true"></span>
+          {{ source }}
+          <small>недоступний</small>
+        </span>
+      </div>
+      <p v-else class="muted">Джерела не повернули структурованих даних.</p>
+    </section>
 
     <section class="report-section">
       <h3>Що знайдено</h3>
@@ -50,9 +75,7 @@ function printReport(): void {
     </section>
 
     <footer class="report-footer">
-      <div class="sources">
-        <span v-for="source in report.sources" :key="source" class="source-tag">{{ source }}</span>
-      </div>
+      <span class="muted small">Звіт сформовано CyberWatch. Не є гарантією повної безпеки.</span>
       <button class="secondary-button no-print" type="button" @click="printReport">
         Зберегти PDF / надрукувати
       </button>

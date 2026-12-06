@@ -66,7 +66,7 @@ risk_score, untrusted-тексти.
 
 ### 3.2. База даних, авторизація, історія
 
-- SQLAlchemy 2 async + Alembic-міграція `0001_initial`.
+- SQLAlchemy 2 async + Alembic-міграції `0001`–`0003`.
 - Таблиці: `users`, `conversations`, `chat_messages`, `checks`, `agent_runs`, `signals`,
   `pending_actions`, `service_cache`.
 - `checks.report` і `checks.sources` — повний звіт відновлюється після перезапуску.
@@ -201,6 +201,9 @@ risk_score, untrusted-тексти.
 - Рекомендації для паролів, фінансових і персональних даних.
 - Сам пароль не запитується й не передається моделі.
 - ADR-0009.
+- Резервне джерело `XposedOrNot` (`XON_FALLBACK=true`): вмикається, якщо HIBP
+  недоступний або повернув 429/тайм-аут; відповідь нормалізується під той самий формат,
+  а в звіті джерело підписане `XposedOrNot`. Без згоди реальні адреси не надсилаються.
 
 ---
 
@@ -277,7 +280,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ### Backend
 
 ```text
-256 passed, 4 deselected
+258 passed, 4 deselected
 ```
 
 `4 deselected` — марковані `mcp_live`; окремий прогін:
@@ -347,9 +350,9 @@ agent:     25/25 фактичних виборів інструментів, 0 �
 
 1. **Живі API-ключі.** VirusTotal, URLScan і HIBP перевірені контрактними тестами та
    запуском MCP-процесів, але не живими запитами. Офлайн-фікстури синтетичні.
-2. **Живий прогін моделі.** Пояснення перевірено на `gpt-4o-mini` для URL, повідомлення
-   й пошти: з промптом 1.1.0 усі пройшли валідацію. Повний живий eval із ключами сервісів
-   ще не прогнаний.
+2. **Живий прогін моделі.** Модель налаштована на OpenCode Go
+   (`deepseek-v4.1-flash`, OpenAI-сумісний endpoint, `x-opencode-session`);
+   живий прогін із ключем ще треба зробити.
 3. **Docker Compose.** Локальний PostgreSQL-шлях перевірено; повний `docker compose up`
    не запускався, бо Docker Desktop був вимкнений.
 4. **Live eval recordings.** Замінити `evals/recordings/` реальними записами й оновити

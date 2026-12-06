@@ -296,13 +296,18 @@ def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
         reason = "у витоку були лише базові дані"
 
     names = [str(item.get("name")) for item in details if item.get("name")]
+    source = str(data.get("source") or "HIBP")
+    reported_count = data.get("count")
+    count = (
+        reported_count if isinstance(reported_count, int) and reported_count > 0 else len(details)
+    )
     return [
         _signal(
             "email_breaches",
-            "HIBP",
+            source,
             severity,
             {
-                "count": len(details),
+                "count": count,
                 "breaches": names[:10],
                 "breach_details": details[:10],
                 "has_credentials": has_credentials,

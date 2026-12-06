@@ -35,6 +35,9 @@
 - HTTPS/TLS, security headers, cookies, CORS, DNS/SPF/DMARC/DNSSEC, треті сторони й приватність.
 - Трекери за категоріями, ASN/хостинг, DNS- і MX-провайдери.
 - HIBP breach severity: DataClasses, дати, verified/sensitive, окремі findings і поради.
+- OpenCode Go: OpenAI-сумісний endpoint, `deepseek-v4.1-flash`, `x-opencode-session` заголовок.
+- XposedOrNot fallback для перевірки пошти без HIBP-ключа; джерело підписується чесно.
+- Оновлений UI: hero-блок, швидкі дії, статуси джерел, стани Lab і ліниве завантаження сторінок.
 - URLScan submit для аудиту — лише з явним `allow_urlscan`, типово `unlisted`.
 - Ізольований lab-режим: Juice Shop + ZAP, allowlist, `LAB_MODE=false` за замовчуванням.
 - `POST /lab/scan`, історія lab-сканів, Vue-вкладка Lab.

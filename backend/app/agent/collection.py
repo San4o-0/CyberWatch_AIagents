@@ -399,9 +399,12 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
         {"email": normalized},
         cache_target=email_hash,
     )
+    source_label = "HIBP"
+    if isinstance(result.data, dict) and result.data.get("source"):
+        source_label = str(result.data["source"])
     data = _record_source(
         result,
-        label="HIBP",
+        label=source_label,
         answered=collected.sources_answered,
         failed=collected.sources_failed,
         warnings=collected.warnings,

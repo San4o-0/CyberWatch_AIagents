@@ -23,6 +23,13 @@ function formatRisk(risk: string): string {
   return riskLabels[risk] ?? risk
 }
 
+function countClass(risk: string): string {
+  const level = alertLevel(risk)
+  if (level === 'high') return 'fail'
+  if (level === 'medium') return 'warn'
+  return 'unknown'
+}
+
 function formatAlert(alert: LabAlert): string {
   const parts = [alert.name]
   if (alert.parameter) parts.push(`параметр: ${alert.parameter}`)
@@ -36,7 +43,7 @@ function printReport(): void {
 </script>
 
 <template>
-  <article class="report-card lab-report">
+  <article class="report-card lab-report" :class="`report-accent-${report.risk_level}`">
     <header class="report-head">
       <div>
         <p class="eyebrow">Результат lab-скану</p>
@@ -46,6 +53,17 @@ function printReport(): void {
     </header>
 
     <p class="report-summary">{{ report.summary }}</p>
+
+    <div v-if="Object.keys(report.counts).length" class="lab-counts">
+      <span
+        v-for="(count, risk) in report.counts"
+        :key="risk"
+        class="audit-count"
+        :class="countClass(String(risk))"
+      >
+        {{ formatRisk(String(risk)) }}: {{ count }}
+      </span>
+    </div>
 
     <section class="report-section">
       <h3>Сповіщення ZAP</h3>

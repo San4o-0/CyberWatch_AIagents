@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.agent.model import ModelClient
+from app.config import settings
+
+
+class FakeCompletions:
+    def __init__(self) -> None:
+        self.kwargs: dict[str, Any] = {}
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.kwargs = kwargs
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=None))],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.chat = SimpleNamespace(completions=FakeCompletions())
+
+
+async def test_opencode_go_session_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "openai_api_key", "oc_sk_test")
+    monkeypatch.setattr(settings, "openai_model", "deepseek-v4.1-flash")
+    monkeypatch.setattr(
+        settings,
+        "openai_base_url",
+        "https://opencode.ai/inference/go/openai/v1",
+    )
+    client = ModelClient()
+    fake = FakeClient()
+    client._client = fake  # noqa: SLF001
+    turn = await client.chat(
+        [{"role": "user", "content": "hello"}],
+        session_id="conversation-1",
+    )
+    assert turn is not None
+    assert turn.content == "ok"
+    assert fake.chat.completions.kwargs["extra_headers"] == {
+        "x-opencode-session": "ses_conversation-1"
+    }
+
+
+async def test_no_session_header_for_other_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test")
+    monkeypatch.setattr(settings, "openai_model", "gpt-4o-mini")
+    monkeypatch.setattr(settings, "openai_base_url", None)
+    client = ModelClient()
+    fake = FakeClient()
+    client._client = fake  # noqa: SLF001
+    await client.chat([{"role": "user", "content": "hello"}], session_id="conversation-1")
+    assert "extra_headers" not in fake.chat.completions.kwargs

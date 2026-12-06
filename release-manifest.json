@@ -1,16 +1,17 @@
 ﻿{
   "name": "CyberWatch",
   "version": "1.0.0",
-  "release_date": "2026-12-03",
+  "release_date": "2026-12-05",
   "git_tag": "v1.0.0",
   "ai_model": {
-    "provider": "OpenAI-compatible",
-    "model": "gpt-4o-mini",
-    "configurable_via": "OPENAI_MODEL",
+    "provider": "OpenCode Go",
+    "base_url": "https://opencode.ai/inference/go/openai/v1",
+    "model": "deepseek-v4.1-flash",
+    "configurable_via": "OPENAI_MODEL / OPENAI_BASE_URL",
     "fallback": "deterministic template report without AI"
   },
   "prompt_version": "1.1.0",
-  "database_migration": "0001_initial",
+  "database_migration": "0003_lab_scans",
   "eval_results": {
     "offline": "results/offline-eval.json",
     "offline_status": "passed",
@@ -18,7 +19,11 @@
     "live": "results/release-eval.json",
     "live_status": "pending API keys"
   },
+  "lab": {
+    "enabled_by_default": false,
+    "targets": ["http://juice-shop:3000"],
+    "zap": "docker compose --profile lab up -d juice-shop zap"
+  },
   "demo_account": "demo@cyberwatch.com",
   "rollback": "git checkout v1.0.0 && docker compose up --build -d; restore DB dump if migrations are incompatible"
 }
-

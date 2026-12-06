@@ -40,6 +40,7 @@ from app.agent.model import (
 from app.agent.registry import TOOLS, allowed_tool_names, model_tool_specs
 from app.analysis.abuse import contains_profanity, is_repeat_request
 from app.analysis.extract_links import extract_links
+from app.analysis.masking import mask_emails_in_text
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskResult, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
@@ -208,7 +209,7 @@ class AgentRunner:
             ChatMessage(
                 conversation_id=conversation.id,
                 role="user",
-                content=message,
+                content=mask_emails_in_text(message),
             )
         )
         await session.commit()
@@ -334,7 +335,13 @@ class AgentRunner:
 
         if intent is Intent.ADVICE:
             turn = (
-                await self._call_model(lambda: self.model.advice(message, history))
+                await self._call_model(
+                    lambda: self.model.advice(
+                        message,
+                        history,
+                        session_id=str(conversation.id),
+                    )
+                )
                 if self.model.available
                 else None
             )
@@ -444,7 +451,13 @@ class AgentRunner:
         caller.actor = "model"
         try:
             for step in range(1, self.limits.max_model_steps + 1):
-                turn = await self._call_model(lambda: self.model.chat(messages, tools=tools))
+                turn = await self._call_model(
+                    lambda: self.model.chat(
+                        messages,
+                        tools=tools,
+                        session_id=str(run.conversation_id or run.id),
+                    )
+                )
                 if turn is None:
                     break
                 run.steps = [
@@ -553,7 +566,11 @@ class AgentRunner:
             collected.sources_answered,
             collected.sources_failed,
         )
-        report, explanation = await self._build_report(collected, risk)
+        report, explanation = await self._build_report(
+            collected,
+            risk,
+            session_id=str(conversation.id),
+        )
         warnings = [*collected.warnings]
         if explanation in EXPLANATION_WARNINGS:
             warnings.append(EXPLANATION_WARNINGS[explanation])
@@ -648,6 +665,8 @@ class AgentRunner:
         self,
         collected: Collected,
         risk: RiskResult,
+        *,
+        session_id: str,
     ) -> tuple[Report, str]:
         template = template_report(risk, kind=collected.kind, warnings=collected.warnings)
         if not self.model.available:
@@ -662,6 +681,7 @@ class AgentRunner:
                 sources=risk.sources_answered,
                 warnings=collected.warnings,
                 message_text=collected.message_text,
+                session_id=session_id,
             )
         )
         if turn is None:
@@ -673,6 +693,7 @@ class AgentRunner:
                 risk.signals,
                 level=risk.level,
                 sources=risk.sources_answered,
+                sources_failed=risk.sources_failed,
                 message_text=collected.message_text,
             )
             if raw is not None
@@ -800,7 +821,7 @@ class AgentRunner:
                 if existing.user_id != user_id:
                     raise ConversationNotFoundError("Розмову не знайдено")
                 return existing
-        title = " ".join(message.strip().split())[:80]
+        title = " ".join(mask_emails_in_text(message).strip().split())[:80]
         conversation = Conversation(
             id=conversation_id or uuid.uuid4(),
             user_id=user_id,

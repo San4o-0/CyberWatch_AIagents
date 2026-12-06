@@ -78,19 +78,25 @@ services:
     image: bkimminich/juice-shop:latest
     ports:
       - "127.0.0.1:3000:3000"
-    restart: unless-stopped
+    restart: "no"
+    cpus: 0.5
+    mem_limit: 768m
     security_opt:
       - no-new-privileges:true
 
   zap:
     profiles: ["lab"]
-    image: ghcr.io/zaproxy/zap-stable:latest
+    # Docker Hub mirror of the official ZAP stable image. GHCR may be blocked by
+    # some networks, so the Docker Hub name is the portable default.
+    image: zaproxy/zap-stable:latest
     command: "zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.key=${ZAP_API_KEY:-cyberwatch-lab} -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true"
     depends_on:
       - juice-shop
     ports:
       - "127.0.0.1:8090:8080"
-    restart: unless-stopped
+    restart: "no"
+    cpus: 2.0
+    mem_limit: 2g
     security_opt:
       - no-new-privileges:true
 

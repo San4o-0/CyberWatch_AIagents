@@ -23,7 +23,11 @@ Copy-Item mcp.env.example mcp.env
 - `SECRET_KEY` — довгий випадковий рядок;
 - `POSTGRES_PASSWORD` — не залишайте `cyberwatch` для чогось, крім локальної демонстрації;
 - `VIRUSTOTAL_API_KEY`, `URLSCAN_API_KEY`, `HIBP_API_KEY` — у `mcp.env`;
+- `XON_FALLBACK=true` — необов'язково: резервна перевірка пошти через XposedOrNot,
+  якщо HIBP недоступний (адреса передається XposedOrNot);
 - `OPENAI_API_KEY` — у `.env`, якщо потрібен ШІ;
+- `OPENAI_BASE_URL=https://opencode.ai/inference/go/openai/v1`,
+  `OPENAI_MODEL=deepseek-v4.1-flash` — для OpenCode Go;
 - `ZAP_API_KEY`, якщо будете використовувати lab.
 
 `.env` і `mcp.env` уже в `.gitignore`.

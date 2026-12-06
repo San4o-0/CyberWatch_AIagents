@@ -11,6 +11,7 @@ interface ChatMessage {
   id: number
   role: 'user' | 'assistant'
   text: string
+  time: string
   report?: Report
   warnings?: string[]
   scan?: ScanResult
@@ -20,18 +21,22 @@ interface ChatMessage {
 const examples = [
   {
     label: 'Підозріле посилання',
+    icon: '↗',
     text: 'Чи безпечно переходити за https://privat-bank24.com/login?',
   },
   {
     label: 'Перевірка пошти',
+    icon: '@',
     text: 'Перевір мою пошту test@hibp-integration-tests.com на витоки',
   },
   {
     label: 'SMS-шахрайство',
+    icon: '!',
     text: 'Терміново! Ваш рахунок буде заблоковано. Перейдіть за посиланням https://example.com/verify і введіть пароль.',
   },
   {
     label: 'Порада',
+    icon: '?',
     text: 'Я ввів пароль на підозрілому сайті, що робити?',
   },
 ]
@@ -56,8 +61,12 @@ const busyAction = ref<string | null>(null)
 const progressStage = ref(0)
 const listRef = ref<HTMLElement | null>(null)
 
-function addMessage(message: Omit<ChatMessage, 'id'>): void {
-  messages.value.push({ id: nextId++, ...message })
+function addMessage(message: Omit<ChatMessage, 'id' | 'time'>): void {
+  messages.value.push({
+    id: nextId++,
+    time: new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }),
+    ...message,
+  })
   void nextTick(scrollToBottom)
 }
 
@@ -155,8 +164,15 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
-function formatTime(): string {
-  return new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
+function statusLabel(status?: RunStatus): string {
+  const labels: Partial<Record<RunStatus, string>> = {
+    partial: 'Частковий результат',
+    awaiting_consent: 'Потрібна згода',
+    budget_exceeded: 'Ліміт перевірок',
+    refused: 'Відхилено',
+    failed: 'Помилка',
+  }
+  return status ? labels[status] ?? status : ''
 }
 
 onMounted(() => {
@@ -171,14 +187,25 @@ onUnmounted(stopProgress)
 
 <template>
   <section class="chat-layout">
-    <header class="page-head">
-      <div>
+    <header class="chat-hero">
+      <div class="chat-hero-copy">
         <p class="eyebrow">Перевірка кіберзагроз</p>
         <h1>Чим можу допомогти?</h1>
         <p class="muted">
           Посилання, сайт, домен, пошта у витоках або підозріле повідомлення. Нове сканування —
           лише після вашої згоди.
         </p>
+        <div class="hero-tags">
+          <span class="hero-tag">URL і домени</span>
+          <span class="hero-tag">Витоки пошти</span>
+          <span class="hero-tag">Фішинг у повідомленнях</span>
+          <span class="hero-tag">Локальний lab</span>
+        </div>
+      </div>
+      <div class="hero-orbit" aria-hidden="true">
+        <span class="orbit-ring orbit-ring-a"></span>
+        <span class="orbit-ring orbit-ring-b"></span>
+        <span class="orbit-core">CW</span>
       </div>
     </header>
 
@@ -191,13 +218,23 @@ onUnmounted(stopProgress)
       >
         <div class="message-bubble">
           <p class="message-text">{{ message.text }}</p>
-          <ul v-if="message.warnings?.length" class="warning-list">
-            <li v-for="(warning, index) in message.warnings" :key="index">{{ warning }}</li>
-          </ul>
+          <span
+            v-if="message.status && message.status !== 'completed'"
+            class="run-status"
+            :class="`run-status-${message.status}`"
+          >
+            {{ statusLabel(message.status) }}
+          </span>
+          <div v-if="message.warnings?.length" class="warning-box">
+            <strong>Що було недоступно</strong>
+            <ul class="warning-list">
+              <li v-for="(warning, index) in message.warnings" :key="index">{{ warning }}</li>
+            </ul>
+          </div>
         </div>
         <ReportCard v-if="message.report" :report="message.report" />
         <ScanResultCard v-if="message.scan" :scan="message.scan" />
-        <span class="message-time">{{ formatTime() }}</span>
+        <span class="message-time">{{ message.time }}</span>
       </article>
 
       <article v-if="loading" class="message assistant">
@@ -225,16 +262,20 @@ onUnmounted(stopProgress)
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <div class="examples no-print">
+    <div class="quick-actions no-print">
       <button
         v-for="example in examples"
         :key="example.label"
-        class="example-chip"
+        class="quick-action"
         type="button"
         :disabled="loading"
         @click="send(example.text)"
       >
-        {{ example.label }}
+        <span class="quick-icon" aria-hidden="true">{{ example.icon }}</span>
+        <span class="quick-copy">
+          <strong>{{ example.label }}</strong>
+          <span>{{ example.text }}</span>
+        </span>
       </button>
     </div>
 

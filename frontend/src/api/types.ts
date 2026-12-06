@@ -25,6 +25,7 @@ export interface Report {
   recommendations: string[]
   limitations: string
   sources: string[]
+  sources_failed?: string[]
 }
 
 export interface PendingAction {

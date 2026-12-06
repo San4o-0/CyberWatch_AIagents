@@ -59,6 +59,37 @@ def test_no_breaches() -> None:
     assert hibp_signals({"found": False, "breaches": []}) == []
 
 
+def test_reported_total_is_used_for_count() -> None:
+    signals = hibp_signals(
+        {
+            "found": True,
+            "count": 216,
+            "breaches": [breach(data_classes=["Passwords"])],
+        }
+    )
+    assert signals[0].value["count"] == 216
+
+
+def test_source_is_reported_in_findings() -> None:
+    signals = hibp_signals(
+        {
+            "found": True,
+            "source": "XposedOrNot",
+            "breaches": [breach(name="Example", data_classes=["Passwords"])],
+        }
+    )
+    result = RiskResult(
+        level=RiskLevel.HIGH,
+        signals=signals,
+        sources_answered=["XposedOrNot"],
+        sources_failed=[],
+    )
+    report = template_report(result, kind=CheckKind.EMAIL)
+    assert signals[0].source == "XposedOrNot"
+    assert all(finding.source == "XposedOrNot" for finding in report.findings)
+    assert "XposedOrNot" in report.limitations
+
+
 def test_email_template_has_breach_details() -> None:
     signals = hibp_signals(
         {

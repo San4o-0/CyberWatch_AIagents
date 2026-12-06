@@ -101,6 +101,7 @@ class ModelClient:
             kwargs: dict[str, Any] = {"api_key": settings.openai_api_key}
             if settings.openai_base_url:
                 kwargs["base_url"] = settings.openai_base_url
+            kwargs["default_headers"] = {"User-Agent": "CyberWatch/1.0"}
             self._client = AsyncOpenAI(**kwargs)
         return self._client
 
@@ -116,6 +117,7 @@ class ModelClient:
         *,
         tools: list[dict[str, Any]] | None = None,
         response_format: dict[str, Any] | None = None,
+        session_id: str | None = None,
     ) -> ModelTurn | None:
         client = self._get_client()
         if client is None:
@@ -125,6 +127,9 @@ class ModelClient:
             "messages": messages,
             "temperature": 0.2,
         }
+        if session_id and settings.openai_base_url and "opencode.ai" in settings.openai_base_url:
+            session = session_id if session_id.startswith("ses_") else f"ses_{session_id}"
+            kwargs["extra_headers"] = {"x-opencode-session": session}
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
@@ -177,6 +182,7 @@ class ModelClient:
         sources: list[str],
         warnings: list[str],
         message_text: str | None,
+        session_id: str | None = None,
     ) -> ModelTurn | None:
         if not self.available:
             return None
@@ -198,9 +204,16 @@ class ModelClient:
         return await self.chat(
             messages,
             response_format={"type": "json_object"},
+            session_id=session_id,
         )
 
-    async def advice(self, message: str, history: list[dict[str, Any]]) -> ModelTurn | None:
+    async def advice(
+        self,
+        message: str,
+        history: list[dict[str, Any]],
+        *,
+        session_id: str | None = None,
+    ) -> ModelTurn | None:
         if not self.available:
             return None
         messages = [
@@ -208,7 +221,7 @@ class ModelClient:
             *history,
             {"role": "user", "content": message},
         ]
-        return await self.chat(messages)
+        return await self.chat(messages, session_id=session_id)
 
 
 model_client = ModelClient()

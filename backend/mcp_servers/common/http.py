@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -9,6 +10,11 @@ from mcp_servers.common.errors import ToolError, ToolErrorCode
 
 MAX_RESPONSE_BYTES = 2_000_000
 DEFAULT_TIMEOUT_S = 15.0
+
+# httpx logs full request URLs at INFO. Email checks put the address in the path or query,
+# so keep those loggers quiet to avoid leaking addresses into application logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def _retry_after(response: httpx.Response) -> int | None:

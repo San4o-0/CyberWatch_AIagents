@@ -65,6 +65,7 @@ class FakeModel:
         *,
         tools: list[dict[str, Any]] | None = None,
         response_format: dict[str, Any] | None = None,
+        session_id: str | None = None,
     ) -> ModelTurn | None:
         self.chat_calls += 1
         if self.delay_s:
@@ -76,7 +77,13 @@ class FakeModel:
             return None
         return turn(content=json.dumps(self.explanation, ensure_ascii=False), cost=0.0002)
 
-    async def advice(self, message: str, history: list[dict[str, Any]]) -> ModelTurn | None:
+    async def advice(
+        self,
+        message: str,
+        history: list[dict[str, Any]],
+        *,
+        session_id: str | None = None,
+    ) -> ModelTurn | None:
         return turn(content=self.advice_text)
 
 

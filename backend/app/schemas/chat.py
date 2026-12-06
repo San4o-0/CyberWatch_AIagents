@@ -25,6 +25,7 @@ class Report(BaseModel):
     recommendations: list[str] = Field(default_factory=list)
     limitations: str
     sources: list[str] = Field(default_factory=list)
+    sources_failed: list[str] = Field(default_factory=list)
 
 
 class PendingActionOut(BaseModel):

@@ -60,6 +60,13 @@ def signal_fact(signal: RiskSignal) -> str:
     return "Знайдено підозрілу ознаку."
 
 
+def _email_source(result: RiskResult) -> str:
+    for candidate in ("XposedOrNot", "HIBP"):
+        if candidate in result.sources_answered:
+            return candidate
+    return "Сервіс перевірки витоків"
+
+
 def template_report(
     result: RiskResult,
     *,
@@ -139,8 +146,9 @@ def template_report(
         if email_value.get("most_recent"):
             summary += f" Найновіший витік: {email_value['most_recent']}."
     elif kind is CheckKind.EMAIL and result.level is RiskLevel.LOW:
+        provider = _email_source(result)
         summary = (
-            "HIBP не знайшов цю пошту у відомих витоках. Це не гарантує, "
+            f"{provider} не знайшов цю пошту у відомих витоках. Це не гарантує, "
             "що акаунт ніколи не був скомпрометований."
         )
     elif result.level is RiskLevel.HIGH:
@@ -213,8 +221,9 @@ def template_report(
 
     limitations = DEFAULT_LIMITATIONS
     if kind is CheckKind.EMAIL and email_signal is not None:
+        provider = _email_source(result)
         limitations += (
-            " HIBP показує лише факти відомих витоків; він не знає, чи це ваш поточний "
+            f" {provider} показує лише факти відомих витоків; він не знає, чи це ваш поточний "
             "пароль і чи змінювали ви його після витоку."
         )
     if warnings:
@@ -227,6 +236,7 @@ def template_report(
         recommendations=list(dict.fromkeys(recommendations))[:6],
         limitations=limitations,
         sources=result.sources_answered,
+        sources_failed=result.sources_failed,
     )
 
 
@@ -250,6 +260,7 @@ def validate_explanation(
     *,
     level: RiskLevel,
     sources: list[str],
+    sources_failed: list[str] | None = None,
     message_text: str | None = None,
 ) -> Report | None:
     if not isinstance(raw, dict):
@@ -322,4 +333,5 @@ def validate_explanation(
         recommendations=recommendations,
         limitations=limitations,
         sources=sources,
+        sources_failed=sources_failed or [],
     )

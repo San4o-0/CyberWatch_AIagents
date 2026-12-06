@@ -19,6 +19,7 @@
 - VirusTotal і URLScan: читання наявних звітів, submit лише після згоди;
 - домен: RDAP, DNS, VirusTotal, lookalike-аналіз;
 - HIBP: витоки, маска й хеш пошти, без повної адреси в моделі/логах/БД;
+- XposedOrNot як резервне джерело перевірки пошти без ключа (`XON_FALLBACK=true`);
 - аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
@@ -72,6 +73,33 @@ docker compose exec backend python -m app.seed
 Ключі VirusTotal, URLScan і HIBP пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
 `.env` і `mcp.env` у Git не потрапляють. Без ключів застосунок працює в чесному режимі
 деградації: джерела позначаються як недоступні, звіт — `partial`.
+
+Якщо `HIBP_API_KEY` немає, можна увімкнути резервну перевірку пошти через XposedOrNot:
+
+```env
+XON_FALLBACK=true
+```
+
+Тоді адреса пошти передається XposedOrNot (без ключа, ліміт 25 запитів/год на IP).
+У звіті джерело буде чесно підписане `XposedOrNot`, а не `HIBP`. Для реальних адрес
+увімкніть це лише за згодою користувача; для демо краще брати тестові адреси.
+
+## OpenCode Go
+
+Модель підключається через OpenAI-сумісний endpoint OpenCode Go:
+
+```env
+OPENAI_API_KEY=oc_sk_...
+OPENAI_BASE_URL=https://opencode.ai/inference/go/openai/v1
+OPENAI_MODEL=deepseek-v4.1-flash
+```
+
+Ключ створюється в **OpenCode Console → Account → Personal API keys**. Для Go
+використовується той самий ключ; backend додає `x-opencode-session` на кожен
+запит, щоб зберігати стабільну сесію.
+
+Модель можна замінити на іншу з `https://opencode.ai/inference/go/v1/models`,
+наприклад `glm-5.3-flash` або `kimi-k3`. Без ключа працює детермінований fallback.
 
 ## Lab-режим (тільки локально)
 
