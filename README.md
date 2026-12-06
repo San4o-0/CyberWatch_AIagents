@@ -19,7 +19,8 @@
 - VirusTotal і URLScan: читання наявних звітів, submit лише після згоди;
 - домен: RDAP, DNS, VirusTotal, lookalike-аналіз;
 - HIBP: витоки, маска й хеш пошти, без повної адреси в моделі/логах/БД;
-- XposedOrNot як резервне джерело перевірки пошти без ключа (`XON_FALLBACK=true`);
+- XposedOrNot як безкоштовне джерело перевірки пошти без ключа (`BREACH_PROVIDER=xon`
+  або резерв через `XON_FALLBACK=true`);
 - аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
@@ -27,7 +28,10 @@
 - пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
   DNS/SPF/DMARC/DNSSEC, треті сторони й приватність;
 - URLScan submit для аудиту — лише з явним checkbox `allow_urlscan`, `unlisted`;
-- Vue 3 UI: чат, картка звіту, картка згоди, аудит сайту, Lab, історія, мобільна верстка;
+- Vue 3 UI: продуктовий лендінг на `/` з 3D-полем частинок (Three.js) і редакційною
+  паперовою палітрою; сам застосунок на `/chat` — чат, картка звіту, картка згоди,
+  аудит сайту, сканер (вразливості + витоки пошти), поради з кібергігієни, історія,
+  мобільна верстка;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
 - демо-акаунт, ADR, release manifest, інструкція відкату.
 
@@ -39,7 +43,7 @@
 
 - **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
 - **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`
-- **Frontend:** Vue 3, Vite, TypeScript
+- **Frontend:** Vue 3, Vite, TypeScript, Three.js (3D-щит на лендінгу)
 - **БД:** PostgreSQL 16
 - **Якість:** ruff, mypy, pytest, офлайн-evals у CI
 
@@ -66,23 +70,40 @@ docker compose exec backend python -m app.seed
 ```
 
 - Frontend: http://localhost:8080
-- API: http://localhost:8000 (документація — `/docs`, health — `/health`)
+- API через frontend: http://localhost:8080/api/health, документація — http://localhost:8080/api/docs
 - Демо-акаунт: `demo@cyberwatch.com` / `CyberWatch2026!`
 - Docker-деталі: [docs/DOCKER.md](docs/DOCKER.md)
+
+У звичайному запуску назовні відкритий лише `127.0.0.1:8080`. Порти backend `8000`
+і ZAP `8090` не публікуються; вони доступні всередині Docker-мережі. Для прямого
+доступу до них під час розробки є окремий override:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
 
 Ключі VirusTotal, URLScan і HIBP пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
 `.env` і `mcp.env` у Git не потрапляють. Без ключів застосунок працює в чесному режимі
 деградації: джерела позначаються як недоступні, звіт — `partial`.
 
-Якщо `HIBP_API_KEY` немає, можна увімкнути резервну перевірку пошти через XposedOrNot:
+HIBP-ключ платний, але є безкоштовна альтернатива — XposedOrNot без ключа
+(ліміт 25 запитів/год на IP). Щоб взагалі не використовувати HIBP:
 
 ```env
+BREACH_PROVIDER=xon
+```
+
+Тоді запити йдуть тільки в XposedOrNot. Альтернативно можна залишити HIBP
+основним, а XposedOrNot — резервним:
+
+```env
+BREACH_PROVIDER=auto
 XON_FALLBACK=true
 ```
 
-Тоді адреса пошти передається XposedOrNot (без ключа, ліміт 25 запитів/год на IP).
-У звіті джерело буде чесно підписане `XposedOrNot`, а не `HIBP`. Для реальних адрес
-увімкніть це лише за згодою користувача; для демо краще брати тестові адреси.
+У режимах `auto`/`xon` адреса пошти передається XposedOrNot, а джерело в звіті
+чесно підписується `XposedOrNot`. Увімкніть це лише за згодою користувача; для
+демо краще брати тестові адреси.
 
 ## OpenCode Go
 
@@ -101,23 +122,46 @@ OPENAI_MODEL=deepseek-v4.1-flash
 Модель можна замінити на іншу з `https://opencode.ai/inference/go/v1/models`,
 наприклад `glm-5.3-flash` або `kimi-k3`. Без ключа працює детермінований fallback.
 
-## Lab-режим (тільки локально)
+## Сканер: вразливості + витоки пошти
 
-Активний SQLi/XSS-скан ZAP доступний лише для Juice Shop і вимкнений за замовчуванням.
+Сторінка **Сканер** має дві вкладки:
+
+- **Вразливості сайту** — активний SQLi/XSS-скан ZAP. Вимкнений за замовчуванням.
+  Allowlist вимкнено: можна вказати будь-який `http/https` URL, тож запускайте скан
+  лише для систем, на які маєте дозвіл.
+- **Витоки пошти** — перевірка через HIBP або безкоштовний XposedOrNot. Показує
+  сервіси, дати, типи даних і рекомендації; повна адреса маскується.
 
 ```powershell
 # у .env:
 # LAB_MODE=true
-# LAB_TARGETS=http://juice-shop:3000
 # ZAP_API_URL=http://zap:8080
 # ZAP_API_KEY=cyberwatch-lab
+# LAB_TARGETS=http://juice-shop:3000  # лише типова ціль для UI
 
 docker compose --profile lab up -d juice-shop zap
-docker compose restart backend
+docker compose up -d --force-recreate backend
 ```
 
-Далі — вкладка **Lab** у frontend. Публічні сайти та URL поза allowlist
-відхиляються. Деталі: [docs/adr/0008-lab-mode.md](docs/adr/0008-lab-mode.md).
+Обидва типи результатів зберігаються в історії. Сторінка сканера не підвантажує
+старі результати автоматично: звіт з’являється лише після нового скану. Доступність
+ZAP перевіряється наживо через `/lab/status`; якщо контейнер `zap` не відповідає,
+кнопка сканування вимкнена, а стан можна оновити кнопкою «Оновити стан ZAP».
+Деталі ZAP: [docs/adr/0008-lab-mode.md](docs/adr/0008-lab-mode.md).
+
+## Поради з кібергігієни
+
+Вкладка **Поради** містить практичний чекліст і правила:
+
+- паролі, менеджер паролів, 2FA/passkeys;
+- розпізнавання фішингу в листах, SMS і QR-кодах;
+- захист від шахраїв і банківських схем;
+- безпека застосунків, дозволів і пристроїв;
+- приватність у соцмережах;
+- порядок дій, якщо акаунт уже зламали.
+
+На сторінці також є посилання на офіційні джерела: CERT-UA, CISA, NCSC, NIST,
+Google Security Checkup, EFF та інші.
 
 ## Локальна розробка
 
@@ -144,6 +188,9 @@ cd frontend
 npm install
 npm run dev                   # http://localhost:5173, /api проксується на :8000
 ```
+
+- `/` — продуктовий лендінг із 3D-щитом (Three.js);
+- `/chat` — основний застосунок після входу.
 
 ### Перевірки
 
@@ -199,8 +246,10 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
 | POST | `/audit` | Пасивний security posture аудит сайту |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
-| POST | `/lab/scan` | ZAP active scan лише для lab allowlist |
-| GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан та історія lab-сканів |
+| POST | `/lab/scan` | ZAP active scan для будь-якого http/https URL (allowlist вимкнено) |
+| GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан lab-режиму + live-перевірка ZAP, історія сканів |
+| POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
+| GET | `/checks`, `/checks/{id}` | Історія перевірок, зокрема витоків пошти |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
 | GET | `/checks`, `/checks/{id}`, DELETE `/checks/{id}` | Історія |
 | GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів |
@@ -215,7 +264,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 - URLScan Free: 5 000 публічних / 1 000 unlisted / 50 приватних сканувань на день.
   Типово `unlisted`; тайм-аут результату 60 с із дочитуванням за uuid.
 - HIBP: тестовий ключ працює лише для `@hibp-integration-tests.com`; для справжніх адрес
-  потрібен Core 1 (4,39 $/міс, оплата за рік).
+  потрібен Core 1 (4,39 $/міс, оплата за рік). Безкоштовно — `BREACH_PROVIDER=xon`
+  (XposedOrNot, без ключа, 25 запитів/год на IP).
 - Ліміт користувача: 20 запитів/год.
 
 ## Evals

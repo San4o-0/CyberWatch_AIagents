@@ -22,7 +22,7 @@ function switchMode(): void {
 }
 
 function redirectAfterAuth(): void {
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/chat'
   void router.push(redirect)
 }
 
@@ -104,7 +104,7 @@ async function useDemo(): Promise<void> {
 
       <div class="demo-box">
         <strong>Демо-акаунт</strong>
-        <span>demo@cyberwatch.local / CyberWatch2026!</span>
+        <span>demo@cyberwatch.com / CyberWatch2026!</span>
         <button class="secondary-button" type="button" :disabled="loading" @click="useDemo">
           Увійти як демо
         </button>

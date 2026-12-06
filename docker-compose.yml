@@ -35,8 +35,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:8000:8000"
+    # Backend is reachable by frontend over the compose network.
+    # For direct host access to :8000 use docker-compose.dev.yml.
+    expose:
+      - "8000"
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
@@ -92,8 +94,8 @@ services:
     command: "zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.key=${ZAP_API_KEY:-cyberwatch-lab} -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true"
     depends_on:
       - juice-shop
-    ports:
-      - "127.0.0.1:8090:8080"
+    # Backend reaches ZAP internally at http://zap:8080.
+    # Publish 127.0.0.1:8090 only for debugging via docker-compose.dev.yml.
     restart: "no"
     cpus: 2.0
     mem_limit: 2g

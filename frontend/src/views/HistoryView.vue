@@ -12,6 +12,7 @@ import type {
   LabSummary,
 } from '../api/types'
 import AuditReportCard from '../components/AuditReportCard.vue'
+import BreachCard from '../components/BreachCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
@@ -204,7 +205,7 @@ onMounted(load)
         type="button"
         @click="activeTab = 'lab'"
       >
-        Lab <span>{{ counts.lab }}</span>
+        Сканер <span>{{ counts.lab }}</span>
       </button>
     </div>
 
@@ -217,7 +218,7 @@ onMounted(load)
           <span class="empty-icon" aria-hidden="true">◎</span>
           <h2>Поки що порожньо</h2>
           <p class="muted">Перейдіть у чат і перевірте перше посилання, домен, пошту або повідомлення.</p>
-          <RouterLink class="primary-button" to="/">Перейти в чат</RouterLink>
+          <RouterLink class="primary-button" to="/chat">Перейти в чат</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="check in checks" :key="check.id" class="history-item">
@@ -276,8 +277,8 @@ onMounted(load)
         <div v-if="labScans.length === 0" class="empty-state">
           <span class="empty-icon" aria-hidden="true">△</span>
           <h2>Lab-сканів ще немає</h2>
-          <p class="muted">Увімкніть lab-профіль і запустіть ZAP проти Juice Shop.</p>
-          <RouterLink class="primary-button" to="/lab">Перейти в Lab</RouterLink>
+          <p class="muted">Запустіть ZAP-скан сайту або перевірку пошти у «Сканері».</p>
+          <RouterLink class="primary-button" to="/scan">Перейти до сканера</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="scan in labScans" :key="scan.id" class="history-item">
@@ -310,7 +311,12 @@ onMounted(load)
         <template v-else-if="selectedCheck">
           <p class="eyebrow">{{ kindLabels[selectedCheck.kind] }} · {{ formatDate(selectedCheck.created_at) }}</p>
           <h2 class="break-all">{{ selectedCheck.target_display }}</h2>
-          <ReportCard :report="selectedCheck.report" />
+          <BreachCard
+            v-if="selectedCheck.kind === 'email'"
+            :report="selectedCheck.report"
+            :target="selectedCheck.target_display"
+          />
+          <ReportCard v-else :report="selectedCheck.report" />
         </template>
         <template v-else-if="selectedAudit">
           <p class="eyebrow">Аудит · {{ formatDate(selectedAudit.created_at) }}</p>

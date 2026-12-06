@@ -82,7 +82,8 @@ function printReport(): void {
             <span class="source-tag">{{ formatRisk(alert.risk) }}</span>
             <span v-if="alert.confidence" class="source-tag">confidence {{ alert.confidence }}</span>
             <p v-if="alert.url" class="break-all">{{ alert.url }}</p>
-            <p v-if="alert.solution" class="muted">{{ alert.solution }}</p>
+            <p v-if="alert.description" class="muted">{{ alert.description }}</p>
+            <p v-if="alert.solution" class="muted">Рекомендація: {{ alert.solution }}</p>
           </div>
         </li>
       </ul>

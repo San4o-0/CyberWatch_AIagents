@@ -22,9 +22,10 @@ Copy-Item mcp.env.example mcp.env
 
 - `SECRET_KEY` — довгий випадковий рядок;
 - `POSTGRES_PASSWORD` — не залишайте `cyberwatch` для чогось, крім локальної демонстрації;
-- `VIRUSTOTAL_API_KEY`, `URLSCAN_API_KEY`, `HIBP_API_KEY` — у `mcp.env`;
-- `XON_FALLBACK=true` — необов'язково: резервна перевірка пошти через XposedOrNot,
-  якщо HIBP недоступний (адреса передається XposedOrNot);
+- `VIRUSTOTAL_API_KEY`, `URLSCAN_API_KEY` — у `mcp.env`;
+- `HIBP_API_KEY` — необов'язково: платний ключ HIBP;
+- `BREACH_PROVIDER=xon` — безкоштовна перевірка пошти через XposedOrNot без ключа
+  (адреса передається XposedOrNot); `auto` + `XON_FALLBACK=true` — HIBP з резервом;
 - `OPENAI_API_KEY` — у `.env`, якщо потрібен ШІ;
 - `OPENAI_BASE_URL=https://opencode.ai/inference/go/openai/v1`,
   `OPENAI_MODEL=deepseek-v4.1-flash` — для OpenCode Go;
@@ -53,32 +54,44 @@ docker compose exec backend python -m app.seed
 
 ```powershell
 docker compose ps
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8080/api/health
 ```
 
 - Frontend: http://127.0.0.1:8080
-- API: http://127.0.0.1:8000
+- API health через frontend: http://127.0.0.1:8080/api/health
+- Swagger через frontend: http://127.0.0.1:8080/api/docs
 - Демо: `demo@cyberwatch.com` / `CyberWatch2026!`
+
+Назовні відкритий лише `127.0.0.1:8080`. Backend `:8000` і ZAP `:8090` не
+публікуються в звичайному запуску — frontend проксує `/api` до backend усередині
+Docker-мережі.
+
+Для розробки, коли потрібен прямий доступ до `:8000` або ZAP API `:8090`:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
 
 ## Lab-профіль
 
 ```powershell
 # у .env:
 # LAB_MODE=true
-# LAB_TARGETS=http://juice-shop:3000
 # ZAP_API_URL=http://zap:8080
 # ZAP_API_KEY=...
+# LAB_TARGETS=http://juice-shop:3000  # лише типова ціль для UI
 
 docker compose --profile lab up -d juice-shop zap
-docker compose restart backend
+docker compose up -d --force-recreate backend
 ```
 
 - Juice Shop: `http://127.0.0.1:3000`
-- ZAP API: `http://127.0.0.1:8090` (назовні), всередині мережі — `http://zap:8080`.
-- `LAB_TARGETS` має містити `http://juice-shop:3000` — це ім'я сервісу всередині Docker.
-- Публічні URL та цілі поза allowlist відхиляються.
+- ZAP API всередині мережі — `http://zap:8080`.
+- ZAP API на хості `http://127.0.0.1:8090` — лише з `docker-compose.dev.yml`.
+- `LAB_TARGETS` більше не обмежує цілі: це лише підказка для UI.
+- Приймається будь-який `http/https` URL. Скануйте лише системи, на які маєте дозвіл.
 
-Не відкривайте порти lab-сервісів на `0.0.0.0` і не використовуйте lab для чужих сайтів.
+Не відкривайте порти lab-сервісів на `0.0.0.0`.
 
 ## Корисні команди
 

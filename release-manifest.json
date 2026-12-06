@@ -21,8 +21,10 @@
   },
   "lab": {
     "enabled_by_default": false,
-    "targets": ["http://juice-shop:3000"],
-    "zap": "docker compose --profile lab up -d juice-shop zap"
+    "allowlist_enforced": false,
+    "suggested_targets": ["http://juice-shop:3000"],
+    "zap": "docker compose --profile lab up -d juice-shop zap",
+    "email_breach_endpoint": "/breach/email"
   },
   "demo_account": "demo@cyberwatch.com",
   "rollback": "git checkout v1.0.0 && docker compose up --build -d; restore DB dump if migrations are incompatible"

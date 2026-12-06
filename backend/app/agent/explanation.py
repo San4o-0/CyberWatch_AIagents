@@ -8,7 +8,7 @@ from app.analysis.abuse import contains_profanity
 from app.analysis.message_cues import CUE_LABELS
 from app.analysis.risk_score import Impact, RiskResult, RiskSignal
 from app.enums import CheckKind, RiskLevel
-from app.schemas.chat import Finding, Report
+from app.schemas.chat import BreachItem, Finding, Report
 
 DEFAULT_LIMITATIONS = (
     "Перевірка спирається на зовнішні бази та не гарантує виявлення всіх загроз. "
@@ -65,6 +65,59 @@ def _email_source(result: RiskResult) -> str:
         if candidate in result.sources_answered:
             return candidate
     return "Сервіс перевірки витоків"
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
+def _breach_fields(
+    email_signal: RiskSignal | None,
+) -> tuple[list[BreachItem], int | None, str | None]:
+    if email_signal is None:
+        return [], None, None
+    details = email_signal.value.get("breach_details")
+    items: list[BreachItem] = []
+    if isinstance(details, list):
+        for item in details:
+            if not isinstance(item, dict):
+                continue
+            classes = item.get("data_classes")
+            items.append(
+                BreachItem(
+                    name=str(item["name"]) if item.get("name") is not None else None,
+                    breach_date=(
+                        str(item["breach_date"]) if item.get("breach_date") is not None else None
+                    ),
+                    pwn_count=_optional_int(item.get("pwn_count")),
+                    data_classes=(
+                        [str(value) for value in classes] if isinstance(classes, list) else []
+                    ),
+                    is_verified=(
+                        item.get("is_verified")
+                        if isinstance(item.get("is_verified"), bool)
+                        else None
+                    ),
+                    is_sensitive=(
+                        item.get("is_sensitive")
+                        if isinstance(item.get("is_sensitive"), bool)
+                        else None
+                    ),
+                    is_spam_list=(
+                        item.get("is_spam_list")
+                        if isinstance(item.get("is_spam_list"), bool)
+                        else None
+                    ),
+                )
+            )
+    count = email_signal.value.get("count")
+    return items, _optional_int(count), email_signal.source
 
 
 def template_report(
@@ -126,6 +179,12 @@ def template_report(
         (signal for signal in result.signals if signal.signal_id == "email_breaches"),
         None,
     )
+    breaches, breach_count, breach_source = _breach_fields(email_signal)
+    if kind is CheckKind.EMAIL and result.sources_answered:
+        if breach_source is None:
+            breach_source = _email_source(result)
+        if breach_count is None:
+            breach_count = 0
     if kind is CheckKind.EMAIL and email_signal is not None:
         email_value = email_signal.value
         if result.level is RiskLevel.HIGH:
@@ -237,6 +296,9 @@ def template_report(
         limitations=limitations,
         sources=result.sources_answered,
         sources_failed=result.sources_failed,
+        breaches=breaches,
+        breach_count=breach_count,
+        breach_source=breach_source,
     )
 
 
@@ -326,6 +388,18 @@ def validate_explanation(
     ):
         return None
 
+    email_signal = next(
+        (signal for signal in signals if signal.signal_id == "email_breaches"),
+        None,
+    )
+    breaches, breach_count, breach_source = _breach_fields(email_signal)
+    if email_signal is None and sources:
+        breach_source = next(
+            (candidate for candidate in ("XposedOrNot", "HIBP") if candidate in sources),
+            None,
+        )
+        if breach_source is not None:
+            breach_count = 0
     return Report(
         risk_level=level,
         summary=summary,
@@ -334,4 +408,7 @@ def validate_explanation(
         limitations=limitations,
         sources=sources,
         sources_failed=sources_failed or [],
+        breaches=breaches,
+        breach_count=breach_count,
+        breach_source=breach_source,
     )

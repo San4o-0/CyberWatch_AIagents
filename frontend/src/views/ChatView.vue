@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
 import type { ChatResponse, PendingAction, Report, RunStatus, ScanResult } from '../api/types'
+import BreachCard from '../components/BreachCard.vue'
 import ConsentCard from '../components/ConsentCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import ScanResultCard from '../components/ScanResult.vue'
@@ -60,6 +61,8 @@ const pendingActions = ref<PendingAction[]>([])
 const busyAction = ref<string | null>(null)
 const progressStage = ref(0)
 const listRef = ref<HTMLElement | null>(null)
+
+const hasUserMessage = computed(() => messages.value.some((message) => message.role === 'user'))
 
 function addMessage(message: Omit<ChatMessage, 'id' | 'time'>): void {
   messages.value.push({
@@ -199,7 +202,13 @@ onUnmounted(stopProgress)
           <span class="hero-tag">URL і домени</span>
           <span class="hero-tag">Витоки пошти</span>
           <span class="hero-tag">Фішинг у повідомленнях</span>
-          <span class="hero-tag">Локальний lab</span>
+          <span class="hero-tag">Локальний ZAP</span>
+        </div>
+        <div class="hero-actions">
+          <RouterLink class="hero-cta" to="/tips">
+            Поради з кібергігієни <span aria-hidden="true">→</span>
+          </RouterLink>
+          <span class="hero-note">Без паролів, без зайвих даних, з поясненням ризику</span>
         </div>
       </div>
       <div class="hero-orbit" aria-hidden="true">
@@ -208,6 +217,37 @@ onUnmounted(stopProgress)
         <span class="orbit-core">CW</span>
       </div>
     </header>
+
+    <section v-if="!hasUserMessage" class="home-start" aria-label="Швидкий старт">
+      <button
+        class="start-card"
+        type="button"
+        :disabled="loading"
+        @click="send('Чи безпечно переходити за https://privat-bank24.com/login?')"
+      >
+        <span class="start-icon" aria-hidden="true">↗</span>
+        <strong>Перевірити посилання</strong>
+        <span>Домен, HTTPS, репутація та схожість на підробку бренду.</span>
+        <span class="start-arrow">Почати перевірку →</span>
+      </button>
+      <button
+        class="start-card"
+        type="button"
+        :disabled="loading"
+        @click="send('Перевір мою пошту test@hibp-integration-tests.com на витоки')"
+      >
+        <span class="start-icon" aria-hidden="true">@</span>
+        <strong>Перевірити пошту</strong>
+        <span>Відомі витоки, дати, типи даних і що змінити першим.</span>
+        <span class="start-arrow">Перевірити витоки →</span>
+      </button>
+      <RouterLink class="start-card" to="/tips">
+        <span class="start-icon" aria-hidden="true">✦</span>
+        <strong>Захистити себе</strong>
+        <span>Паролі, 2FA, фішинг, шахрайство та безпека застосунків.</span>
+        <span class="start-arrow">Відкрити поради →</span>
+      </RouterLink>
+    </section>
 
     <div ref="listRef" class="chat-log" aria-live="polite">
       <article
@@ -232,7 +272,8 @@ onUnmounted(stopProgress)
             </ul>
           </div>
         </div>
-        <ReportCard v-if="message.report" :report="message.report" />
+        <BreachCard v-if="message.report?.breach_source" :report="message.report" />
+        <ReportCard v-else-if="message.report" :report="message.report" />
         <ScanResultCard v-if="message.scan" :scan="message.scan" />
         <span class="message-time">{{ message.time }}</span>
       </article>
@@ -262,7 +303,7 @@ onUnmounted(stopProgress)
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <div class="quick-actions no-print">
+    <div v-if="hasUserMessage" class="quick-actions no-print">
       <button
         v-for="example in examples"
         :key="example.label"

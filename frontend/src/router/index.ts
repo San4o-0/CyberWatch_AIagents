@@ -7,6 +7,11 @@ export const router = createRouter({
   routes: [
     {
       path: '/',
+      name: 'landing',
+      component: () => import('../views/LandingView.vue'),
+    },
+    {
+      path: '/chat',
       name: 'chat',
       component: () => import('../views/ChatView.vue'),
       meta: { requiresAuth: true },
@@ -18,9 +23,16 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      path: '/lab',
-      name: 'lab',
+      path: '/scan',
+      alias: '/lab',
+      name: 'scan',
       component: () => import('../views/LabView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/tips',
+      name: 'tips',
+      component: () => import('../views/TipsView.vue'),
       meta: { requiresAuth: true },
     },
     {
@@ -45,4 +57,8 @@ router.beforeEach((to) => {
     return { name: 'chat' }
   }
   return true
+})
+
+router.afterEach((to) => {
+  document.body.classList.toggle('landing-mode', to.name === 'landing')
 })

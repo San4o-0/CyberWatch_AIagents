@@ -55,18 +55,33 @@ docker compose exec backend python -m app.seed
    і повторити; сканування буде `unlisted`, зі скриншотом і security headers.
 6. Без checkbox частина перевірок `unknown`, статус `partial`.
 
-## Сценарій 6. Lab-скан ZAP
+## Сценарій 6. Сканер: вразливості й витоки пошти
 
-1. У `.env`: `LAB_MODE=true`, `LAB_TARGETS=http://juice-shop:3000`,
-   `ZAP_API_URL=http://zap:8080`, `ZAP_API_KEY=cyberwatch-lab`.
+1. У `.env`: `LAB_MODE=true`, `ZAP_API_URL=http://zap:8080`,
+   `ZAP_API_KEY=cyberwatch-lab`. У `mcp.env`: `BREACH_PROVIDER=xon`.
 2. `docker compose --profile lab up -d juice-shop zap`
 3. `docker compose restart backend`
-4. Відкрити вкладку **Lab** → `http://juice-shop:3000` → «Запустити lab-скан».
-5. Очікування: ZAP spider + active scan, alerts (SQLi/XSS тощо), risk level.
-6. Ввести `https://example.com` → `403`, ZAP не запускається.
-7. Вимкнути `LAB_MODE` → вкладка показує, що lab вимкнений; `/lab/scan` → `404`.
+4. Відкрити **Сканер → Вразливості сайту** → `http://juice-shop:3000` →
+   «Запустити скан вразливостей».
+5. Очікування: ZAP spider + active scan, alerts (SQLi/XSS тощо), опис, рекомендації,
+   risk level. Allowlist вимкнено, тож приймається будь-який `http/https` URL; для
+   демо використовуйте лише Juice Shop або власний стенд.
+6. Відкрити **Сканер → Витоки пошти** → `test@hibp-integration-tests.com` →
+   «Перевірити витоки».
+7. Очікування: структурована картка з сервісами, датами й типами даних; маска `t***@...`,
+   джерело `XposedOrNot` або `HIBP`. Результат є в історії.
+8. Вимкнути `LAB_MODE` → вкладка вразливостей показує, що lab вимкнений;
+   `/lab/scan` → `404`. Перевірка пошти при цьому працює.
 
-## Сценарій 7. Збої та межі
+## Сценарій 7. Поради з кібергігієни
+
+1. Відкрити вкладку **Поради**.
+2. Очікування: чекліст, картки про паролі, фішинг, шахрайство, застосунки, приватність
+   і дії після зламу.
+3. Перевірити посилання на CERT-UA, CISA, NCSC, NIST, Google Security Checkup, EFF,
+   HIBP і XposedOrNot — усі відкриваються в новій вкладці.
+
+## Сценарій 8. Збої та межі
 
 - `Перевір http://192.168.1.10/admin` → `refused`, зовнішніх викликів немає.
 - Вимкніть ключ VirusTotal у `mcp.env`, перезапустіть backend → `partial`, у звіті

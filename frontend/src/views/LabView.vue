@@ -2,20 +2,35 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
-import type { LabReport, RunStatus } from '../api/types'
+import type { LabReport, Report, RunStatus } from '../api/types'
+import BreachCard from '../components/BreachCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
 
+type Tab = 'vuln' | 'email'
+
+const activeTab = ref<Tab>('vuln')
+
 const enabled = ref(false)
+const zapAvailable = ref(false)
+const zapVersion = ref<string | null>(null)
+const zapChecking = ref(false)
 const targets = ref<string[]>([])
 const target = ref('http://juice-shop:3000')
 const loading = ref(false)
-const historyLoading = ref(false)
 const error = ref('')
 const report = ref<LabReport | null>(null)
 const warnings = ref<string[]>([])
 const status = ref<RunStatus | ''>('')
-const lastScanId = ref<string | null>(null)
 const lastScanAt = ref('')
+
+const email = ref('')
+const emailLoading = ref(false)
+const emailError = ref('')
+const emailWarnings = ref<string[]>([])
+const emailReport = ref<Report | null>(null)
+const emailTarget = ref('')
+const emailStatus = ref<RunStatus | ''>('')
+const lastEmailAt = ref('')
 
 const statusText = computed(() => {
   if (loading.value) return 'ZAP виконує spider та active scan. Це може зайняти до 90 секунд.'
@@ -25,54 +40,72 @@ const statusText = computed(() => {
   return ''
 })
 
+const emailStatusText = computed(() => {
+  if (emailLoading.value) return 'Перевіряю пошту у базі відомих витоків…'
+  if (emailStatus.value === 'partial') return 'Частина джерел недоступна; результат може бути неповним.'
+  if (emailStatus.value === 'completed') return 'Перевірку завершено. Результат збережено в історії.'
+  return ''
+})
+
 async function loadStatus(): Promise<void> {
+  zapChecking.value = true
+  error.value = ''
   try {
     const response = await api.labStatus()
     enabled.value = response.enabled
+    zapAvailable.value = response.zap_available
+    zapVersion.value = response.zap_version
     targets.value = response.targets
-    if (response.targets[0]) target.value = response.targets[0]
+    if (response.targets[0] && !target.value) target.value = response.targets[0]
   } catch (caught) {
     error.value = errorMessage(caught)
-  }
-}
-
-async function loadLatest(): Promise<void> {
-  if (!enabled.value) return
-  historyLoading.value = true
-  try {
-    const scans = await api.listLabScans()
-    const latest = scans[0]
-    if (!latest) return
-    const detail = await api.getLabScan(latest.id)
-    report.value = detail.report
-    status.value = detail.status
-    lastScanId.value = detail.id
-    lastScanAt.value = detail.created_at
-    target.value = detail.target_display
-  } catch (caught) {
-    error.value = errorMessage(caught)
+    zapAvailable.value = false
+    zapVersion.value = null
   } finally {
-    historyLoading.value = false
+    zapChecking.value = false
   }
 }
 
 async function runScan(): Promise<void> {
-  if (!target.value.trim() || loading.value) return
+  if (!zapAvailable.value || !target.value.trim() || loading.value) return
   loading.value = true
   error.value = ''
   warnings.value = []
   status.value = ''
+  report.value = null
+  lastScanAt.value = ''
   try {
     const response = await api.labScan(target.value.trim())
     if (response.report) report.value = response.report
     warnings.value = response.warnings
     status.value = response.status
-    lastScanId.value = response.scan_id
     lastScanAt.value = new Date().toISOString()
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
     loading.value = false
+  }
+}
+
+async function runEmailCheck(): Promise<void> {
+  const value = email.value.trim()
+  if (!value || emailLoading.value) return
+  emailLoading.value = true
+  emailError.value = ''
+  emailWarnings.value = []
+  emailReport.value = null
+  emailStatus.value = ''
+  try {
+    const response = await api.checkEmail(value)
+    emailReport.value = response.report
+    emailTarget.value = response.target_display
+    emailWarnings.value = response.warnings
+    emailStatus.value = response.status
+    lastEmailAt.value = new Date().toISOString()
+  } catch (caught) {
+    emailError.value = errorMessage(caught)
+  } finally {
+    emailLoading.value = false
   }
 }
 
@@ -87,103 +120,212 @@ function formatDate(value: string): string {
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
-      })
+  })
 }
 
-onMounted(async () => {
-  await loadStatus()
-  await loadLatest()
-})
+onMounted(loadStatus)
 </script>
 
 <template>
   <section>
     <header class="page-head">
       <div>
-        <p class="eyebrow">Тільки локальна лабораторія</p>
-        <h1>Lab-скан ZAP</h1>
+        <p class="eyebrow">Вразливості та витоки даних</p>
+        <h1>Сканер</h1>
         <p class="muted">
-          Активний скан лише для Juice Shop у Docker. Публічні сайти та довільні URL
-          заблоковані allowlist-ом.
+          Одна сторінка для активного ZAP-скану сайту та перевірки пошти у відомих
+          витоках. Результати зберігаються в історії.
         </p>
       </div>
-      <span class="soft-badge">Навчальний стенд</span>
+      <span class="soft-badge">Перевірка безпеки</span>
     </header>
 
-    <div class="lab-warning">
-      Це навчальний стенд. SQL injection, XSS та інші активні перевірки виконує ZAP
-      лише проти локального Juice Shop. Не використовуйте це для чужих сайтів.
+    <div class="history-tabs">
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'vuln' }"
+        type="button"
+        @click="activeTab = 'vuln'"
+      >
+        Вразливості сайту
+      </button>
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'email' }"
+        type="button"
+        @click="activeTab = 'email'"
+      >
+        Витоки пошти
+      </button>
     </div>
 
-    <div v-if="!enabled" class="empty-state">
-      <h2>Lab-режим вимкнений</h2>
-      <p class="muted">
-        Увімкніть у `.env`:
-        <code>LAB_MODE=true</code>, <code>LAB_TARGETS=http://juice-shop:3000</code>,
-        <code>ZAP_API_URL=http://zap:8080</code>. Потім запустіть:
-        <code>docker compose --profile lab up -d juice-shop zap</code>.
-      </p>
-    </div>
-
-    <template v-else>
-      <div class="lab-status-card">
-        <div class="lab-status-main">
-          <span class="status-dot status-dot-ok" aria-hidden="true"></span>
-          <div>
-            <strong>Lab активний</strong>
-            <p class="muted small">ZAP доступний, ціль обмежена allowlist-ом.</p>
-          </div>
-        </div>
-        <div class="lab-targets">
-          <span class="muted small">Дозволені цілі:</span>
-          <code v-for="item in targets" :key="item">{{ item }}</code>
-        </div>
+    <template v-if="activeTab === 'vuln'">
+      <div class="lab-warning">
+        Активні перевірки (SQL injection, XSS тощо) виконує ZAP. Сканування чужих
+        сайтів без письмового дозволу може бути незаконним. Відповідальність за вибір
+        цілі лежить на користувачі.
       </div>
 
-      <form class="audit-form lab-form" @submit.prevent="runScan">
-        <label class="sr-only" for="lab-target">Lab target</label>
+      <div v-if="!enabled" class="empty-state">
+        <h2>Lab-режим вимкнений</h2>
+        <p class="muted">
+          Увімкніть у `.env`:
+          <code>LAB_MODE=true</code>, <code>ZAP_API_URL=http://zap:8080</code>,
+          <code>ZAP_API_KEY=cyberwatch-lab</code>. Потім запустіть:
+          <code>docker compose --profile lab up -d juice-shop zap</code>.
+        </p>
+      </div>
+
+      <template v-else>
+        <div class="lab-status-card">
+          <div class="lab-status-main">
+            <span
+              class="status-dot"
+              :class="zapAvailable ? 'status-dot-ok' : 'status-dot-bad'"
+              aria-hidden="true"
+            ></span>
+            <div>
+              <strong>{{ zapAvailable ? 'ZAP активний' : 'ZAP недоступний' }}</strong>
+              <p v-if="zapAvailable" class="muted small">
+                Версія {{ zapVersion || 'невідома' }} · Allowlist вимкнено — можна вказати
+                будь-який http/https URL.
+              </p>
+              <p v-else class="muted small">
+                {{
+                  zapChecking
+                    ? 'Перевіряю з’єднання з ZAP…'
+                    : 'ZAP не відповідає. Запустіть контейнер zap і оновіть стан.'
+                }}
+              </p>
+            </div>
+          </div>
+          <div class="lab-status-side">
+            <button
+              class="secondary-button"
+              type="button"
+              :disabled="zapChecking || loading"
+              @click="loadStatus"
+            >
+              {{ zapChecking ? 'Перевіряю…' : 'Оновити стан ZAP' }}
+            </button>
+            <div v-if="targets.length" class="lab-targets">
+              <span class="muted small">Типові цілі (не обмеження):</span>
+              <code v-for="item in targets" :key="item">{{ item }}</code>
+            </div>
+          </div>
+        </div>
+
+        <form class="audit-form lab-form" @submit.prevent="runScan">
+          <label class="sr-only" for="lab-target">Lab target</label>
+          <input
+            id="lab-target"
+            v-model="target"
+            type="text"
+            :disabled="loading || !zapAvailable"
+            placeholder="http://juice-shop:3000"
+          />
+          <button
+            class="primary-button"
+            type="submit"
+            :disabled="loading || !zapAvailable || !target.trim()"
+          >
+            {{
+              loading
+                ? 'ZAP сканує…'
+                : zapAvailable
+                  ? 'Запустити скан вразливостей'
+                  : 'ZAP недоступний'
+            }}
+          </button>
+        </form>
+
+        <div v-if="lastScanAt" class="lab-last-scan">
+          <span class="muted small">Скан виконано: {{ formatDate(lastScanAt) }}</span>
+          <span class="source-tag">збережено в історії</span>
+        </div>
+
+        <p
+          v-if="statusText"
+          class="status-banner"
+          :class="status === 'completed' ? 'status-ok' : 'status-warn'"
+        >
+          {{ statusText }}
+        </p>
+
+        <div v-if="warnings.length" class="warning-box">
+          <strong>Попередження скану</strong>
+          <ul class="warning-list">
+            <li v-for="(warning, index) in warnings" :key="index">{{ warning }}</li>
+          </ul>
+        </div>
+
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+
+        <p v-if="loading" class="muted">
+          ZAP виконує spider та active scan. Не закривайте сторінку.
+        </p>
+
+        <LabReportCard v-if="report" :report="report" :target="target" />
+
+        <div v-else-if="!loading" class="empty-state compact-empty">
+          <h2>Ще немає результатів</h2>
+          <p class="muted">Запустіть перший скан — результат з’явиться тут і в історії.</p>
+        </div>
+      </template>
+    </template>
+
+    <template v-else>
+      <div class="lab-warning">
+        Перевірка йде через HIBP або безкоштовний XposedOrNot. Повна адреса не
+        зберігається: у звіті й історії показується маска. Увімкніть перевірку лише
+        за згодою власника пошти.
+      </div>
+
+      <form class="audit-form lab-form" @submit.prevent="runEmailCheck">
+        <label class="sr-only" for="breach-email">Email</label>
         <input
-          id="lab-target"
-          v-model="target"
-          type="text"
-          :disabled="loading"
-          placeholder="http://juice-shop:3000"
+          id="breach-email"
+          v-model="email"
+          type="email"
+          autocomplete="email"
+          :disabled="emailLoading"
+          placeholder="you@example.com"
         />
-        <button class="primary-button" type="submit" :disabled="loading || !target.trim()">
-          {{ loading ? 'ZAP сканує…' : 'Запустити lab-скан' }}
+        <button class="primary-button" type="submit" :disabled="emailLoading || !email.trim()">
+          {{ emailLoading ? 'Перевіряю…' : 'Перевірити витоки' }}
         </button>
       </form>
 
-      <div v-if="lastScanId || historyLoading" class="lab-last-scan">
-        <span v-if="historyLoading" class="muted small">Завантажую останній скан…</span>
-        <template v-else>
-          <span class="muted small">Останній скан: {{ formatDate(lastScanAt) }}</span>
-          <span class="source-tag">збережено в історії</span>
-        </template>
+      <div v-if="lastEmailAt" class="lab-last-scan">
+        <span class="muted small">Остання перевірка: {{ formatDate(lastEmailAt) }}</span>
+        <span class="source-tag">збережено в історії</span>
       </div>
 
-      <p v-if="statusText" class="status-banner" :class="status === 'completed' ? 'status-ok' : 'status-warn'">
-        {{ statusText }}
+      <p
+        v-if="emailStatusText"
+        class="status-banner"
+        :class="emailStatus === 'completed' ? 'status-ok' : 'status-warn'"
+      >
+        {{ emailStatusText }}
       </p>
 
-      <div v-if="warnings.length" class="warning-box">
-        <strong>Попередження скану</strong>
+      <div v-if="emailWarnings.length" class="warning-box">
+        <strong>Що було недоступно</strong>
         <ul class="warning-list">
-          <li v-for="(warning, index) in warnings" :key="index">{{ warning }}</li>
+          <li v-for="(warning, index) in emailWarnings" :key="index">{{ warning }}</li>
         </ul>
       </div>
 
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="emailError" class="error" role="alert">{{ emailError }}</p>
 
-      <p v-if="loading" class="muted">
-        ZAP виконує spider та active scan. Не закривайте сторінку.
-      </p>
+      <BreachCard v-if="emailReport" :report="emailReport" :target="emailTarget" />
 
-      <LabReportCard v-if="report" :report="report" :target="target" />
-
-      <div v-else-if="!loading && !historyLoading" class="empty-state compact-empty">
-        <h2>Ще немає результатів</h2>
-        <p class="muted">Запустіть перший скан — результат з’явиться тут і в історії.</p>
+      <div v-else-if="!emailLoading" class="empty-state compact-empty">
+        <h2>Введіть пошту</h2>
+        <p class="muted">
+          Сканер покаже сервіси, дати витоків і типи даних, які там були. Якщо витоків
+          не знайдено — це не гарантує повної безпеки.
+        </p>
       </div>
     </template>
   </section>

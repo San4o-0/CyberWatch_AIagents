@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import { auth } from './auth'
 
 const router = useRouter()
+const route = useRoute()
+const isLanding = computed(() => route.name === 'landing' || route.path === '/')
+const homeTarget = computed(() => (auth.isAuthenticated.value ? '/chat' : '/'))
 
 async function logout(): Promise<void> {
   await auth.logout()
@@ -27,13 +30,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="topbar">
-    <RouterLink class="brand" to="/">CyberWatch</RouterLink>
+  <header v-if="!isLanding" class="topbar">
+    <RouterLink class="brand" :to="homeTarget">CyberWatch</RouterLink>
     <nav class="nav">
       <template v-if="auth.isAuthenticated.value">
-        <RouterLink to="/">Чат</RouterLink>
+        <RouterLink to="/chat">Чат</RouterLink>
         <RouterLink to="/audit">Аудит сайту</RouterLink>
-        <RouterLink to="/lab">Lab</RouterLink>
+        <RouterLink to="/scan">Сканер</RouterLink>
+        <RouterLink to="/tips">Поради</RouterLink>
         <RouterLink to="/history">Історія</RouterLink>
         <span class="user-email">{{ auth.state.user?.email }}</span>
         <button class="link-button" type="button" @click="logout">Вийти</button>
@@ -41,10 +45,13 @@ onUnmounted(() => {
       <RouterLink v-else to="/login">Вхід</RouterLink>
     </nav>
   </header>
-  <main class="page">
+  <main v-if="!isLanding" class="page">
     <RouterView />
   </main>
-  <footer class="footer">
+  <div v-else class="page">
+    <RouterView />
+  </div>
+  <footer v-if="!isLanding" class="footer">
     <p>
       CyberWatch — навчальний проєкт. Перевірки не гарантують виявлення всіх загроз і не
       замінюють поради фахівця.

@@ -70,7 +70,6 @@ class FakeRunner:
 @pytest.fixture(autouse=True)
 def _lab_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "lab_mode", True)
-    monkeypatch.setattr(settings, "lab_targets", "http://juice-shop:3000")
     monkeypatch.setattr(settings, "lab_scan_timeout_s", 30)
 
 
@@ -93,7 +92,7 @@ async def test_lab_runner(db_session: AsyncSession) -> None:
     assert response.report is not None
     assert response.report.risk_level is RiskLevel.HIGH
     assert any(alert.name == "SQL Injection" for alert in response.report.alerts)
-    assert "стенд" in response.report.limitations
+    assert "дозвіл" in response.report.limitations
 
     scans = (await db_session.scalars(select(LabScan).where(LabScan.user_id == user.id))).all()
     assert len(scans) == 1
@@ -131,11 +130,25 @@ async def test_lab_api_allowed(api_client: AsyncClient, monkeypatch: pytest.Monk
     assert response.json()["status"] == "completed"
 
 
-async def test_lab_api_rejects_public_target(api_client: AsyncClient) -> None:
+async def test_lab_api_accepts_any_target(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.api.lab.LabRunner", lambda: FakeRunner())
     token = await register(api_client, "lab-public@example.com")
     response = await api_client.post(
         "/lab/scan",
         headers={"Authorization": f"Bearer {token}"},
         json={"target": "https://example.com"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["target_display"] == "https://example.com/"
+
+
+async def test_lab_api_rejects_malformed_target(api_client: AsyncClient) -> None:
+    token = await register(api_client, "lab-malformed@example.com")
+    response = await api_client.post(
+        "/lab/scan",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"target": "ftp://example.com"},
     )
     assert response.status_code == 403

@@ -108,3 +108,20 @@ def test_email_template_has_breach_details() -> None:
     assert any("Example" in finding.text for finding in report.findings)
     assert any("паролі" in recommendation for recommendation in report.recommendations)
     assert "HIBP" in report.limitations
+    assert report.breach_source == "HIBP"
+    assert report.breach_count == 1
+    assert report.breaches[0].name == "Example"
+    assert report.breaches[0].data_classes == ["Passwords", "Email addresses"]
+
+
+def test_email_template_without_breaches_keeps_source() -> None:
+    result = RiskResult(
+        level=RiskLevel.LOW,
+        signals=[],
+        sources_answered=["XposedOrNot"],
+        sources_failed=[],
+    )
+    report = template_report(result, kind=CheckKind.EMAIL)
+    assert report.breach_source == "XposedOrNot"
+    assert report.breach_count == 0
+    assert report.breaches == []

@@ -1,0 +1,11 @@
+# Optional developer-only host ports.
+# Normal startup: docker compose up -d
+# With API/ZAP debugging: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  backend:
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  zap:
+    ports:
+      - "127.0.0.1:8090:8080"

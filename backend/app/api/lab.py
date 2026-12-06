@@ -11,7 +11,8 @@ from app.config import settings
 from app.db.models import LabScan
 from app.enums import RiskLevel, RunStatus
 from app.lab.runner import LabError, LabRunner
-from app.lab.targets import LabDisabledError, LabTargetError, allowed_targets, validate_target
+from app.lab.targets import LabDisabledError, LabTargetError, default_targets, validate_target
+from app.lab.zap import ZapClient, ZapError
 from app.schemas.lab import LabDetail, LabReport, LabRequest, LabResponse, LabSummary
 from app.services.rate_limit import check_lab_quota
 
@@ -28,14 +29,33 @@ def _summary(scan: LabScan) -> LabSummary:
     )
 
 
+async def _zap_health() -> tuple[bool, str | None]:
+    """Ping ZAP so the UI does not claim it is available just because lab mode is on."""
+    if not settings.lab_mode:
+        return False, None
+    try:
+        version = await ZapClient(
+            settings.zap_api_url,
+            settings.zap_api_key,
+            timeout_s=2.0,
+        ).version()
+    except ZapError:
+        return False, None
+    return True, version or None
+
+
 @router.get("/status")
 async def lab_status() -> dict[str, Any]:
+    zap_available, zap_version = await _zap_health()
     return {
         "enabled": settings.lab_mode,
-        "targets": allowed_targets() if settings.lab_mode else [],
+        "zap_available": zap_available,
+        "zap_version": zap_version,
+        "targets": default_targets() if settings.lab_mode else [],
+        "allowlist_enforced": False,
         "note": (
-            "Активний ZAP-скан лише для локального навчального стенда. "
-            "Публічні сайти та довільні URL заборонені."
+            "Allowlist вимкнено: ZAP може сканувати будь-який http/https URL. "
+            "Запускайте активні скани лише для систем, на які маєте дозвіл."
         ),
     }
 

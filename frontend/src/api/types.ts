@@ -18,6 +18,19 @@ export interface Finding {
   source: string | null
 }
 
+export interface BreachItem {
+  name: string | null
+  title: string | null
+  domain: string | null
+  breach_date: string | null
+  added_date: string | null
+  pwn_count: number | null
+  data_classes: string[]
+  is_verified: boolean | null
+  is_sensitive: boolean | null
+  is_spam_list: boolean | null
+}
+
 export interface Report {
   risk_level: RiskLevel
   summary: string
@@ -26,6 +39,9 @@ export interface Report {
   limitations: string
   sources: string[]
   sources_failed?: string[]
+  breaches: BreachItem[]
+  breach_count: number | null
+  breach_source: string | null
 }
 
 export interface PendingAction {
@@ -65,6 +81,15 @@ export interface ChatResponse {
   trace_id: string
   warnings: string[]
   scan_result: ScanResult | null
+}
+
+export interface EmailBreachResponse {
+  check_id: string
+  status: RunStatus
+  target_display: string
+  report: Report
+  warnings: string[]
+  trace_id: string
 }
 
 export interface CheckSummary {
@@ -125,7 +150,10 @@ export interface AuditDetail extends AuditSummary {
 
 export interface LabStatus {
   enabled: boolean
+  zap_available: boolean
+  zap_version: string | null
   targets: string[]
+  allowlist_enforced: boolean
   note: string
 }
 

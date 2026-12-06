@@ -69,9 +69,9 @@ class LabRunner:
             alerts=mapped[:200],
             counts=counts,
             limitations=(
-                "Це активний скан ZAP лише для локального навчального стенда. "
-                "Він не призначений для публічних сайтів. ZAP може давати хибні "
-                "спрацювання; результати не гарантують повного покриття."
+                "Це активний скан ZAP. Запускайте його лише для систем, на які "
+                "маєте дозвіл. ZAP може давати хибні спрацювання; результати не "
+                "гарантують повного покриття."
             ),
             sources=["ZAP"],
         )
@@ -145,5 +145,5 @@ def _summary(alerts: list[LabAlert], status: RunStatus) -> str:
     prefix = "Частковий" if status is RunStatus.PARTIAL else "Завершений"
     return (
         f"{prefix} lab-скан ZAP. Знайдено {len(alerts)} сповіщень: "
-        f"{high} high, {medium} medium. Це навчальний стенд, не публічний pentest."
+        f"{high} high, {medium} medium. Це активний скан ZAP, а не повний pentest."
     )

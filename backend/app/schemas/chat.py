@@ -18,6 +18,19 @@ class Finding(BaseModel):
     source: str | None = None
 
 
+class BreachItem(BaseModel):
+    name: str | None = None
+    title: str | None = None
+    domain: str | None = None
+    breach_date: str | None = None
+    added_date: str | None = None
+    pwn_count: int | None = None
+    data_classes: list[str] = Field(default_factory=list)
+    is_verified: bool | None = None
+    is_sensitive: bool | None = None
+    is_spam_list: bool | None = None
+
+
 class Report(BaseModel):
     risk_level: RiskLevel
     summary: str
@@ -26,6 +39,9 @@ class Report(BaseModel):
     limitations: str
     sources: list[str] = Field(default_factory=list)
     sources_failed: list[str] = Field(default_factory=list)
+    breaches: list[BreachItem] = Field(default_factory=list)
+    breach_count: int | None = None
+    breach_source: str | None = None
 
 
 class PendingActionOut(BaseModel):

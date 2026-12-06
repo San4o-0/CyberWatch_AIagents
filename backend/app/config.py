@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     mcp_autostart: bool = True
 
     lab_mode: bool = False
+    # Only prefills the UI; the lab target allowlist is disabled.
     lab_targets: str = "http://juice-shop:3000"
     lab_rate_limit_per_hour: int = 5
     zap_api_url: str = "http://zap:8080"

@@ -31,6 +31,16 @@ def _xon_enabled() -> bool:
     return load_setting("XON_FALLBACK", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _provider() -> str:
+    """auto — HIBP з fallback; xon — безкоштовний XposedOrNot; hibp — лише HIBP."""
+    value = load_setting("BREACH_PROVIDER", "auto").strip().lower()
+    if value in {"xon", "xposedornot", "xposed-or-not", "xposed_or_not"}:
+        return "xon"
+    if value == "hibp":
+        return "hibp"
+    return "auto"
+
+
 def _headers() -> dict[str, str]:
     key = load_api_key("HIBP_API_KEY")
     if not key:
@@ -187,13 +197,26 @@ async def hibp_breaches(email: str) -> dict[str, Any]:
     except ToolError as exc:
         return error_payload(exc.code, str(exc))
 
+    provider = _provider()
+    if provider == "xon":
+        return await _xon_or_error(normalized)
+
     if not load_api_key("HIBP_API_KEY"):
-        if not _xon_enabled():
+        if provider == "hibp":
             return _error(
                 HIBP_SOURCE,
                 ToolError(
                     ToolErrorCode.UNAVAILABLE,
                     "Have I Been Pwned недоступний: не налаштовано ключ API",
+                ),
+            )
+        if not _xon_enabled():
+            return _error(
+                HIBP_SOURCE,
+                ToolError(
+                    ToolErrorCode.UNAVAILABLE,
+                    "HIBP недоступний: немає ключа. Безкоштовна альтернатива: "
+                    "XON_FALLBACK=true або BREACH_PROVIDER=xon",
                 ),
             )
         return await _xon_or_error(normalized)
@@ -203,11 +226,11 @@ async def hibp_breaches(email: str) -> dict[str, Any]:
     except ToolError as exc:
         if exc.code is ToolErrorCode.NOT_FOUND:
             return _empty(HIBP_SOURCE)
-        if _xon_enabled() and exc.code in XON_FALLBACK_CODES:
+        if provider == "auto" and _xon_enabled() and exc.code in XON_FALLBACK_CODES:
             return await _xon_or_error(normalized)
         return _error(HIBP_SOURCE, exc)
     except Exception:
-        if _xon_enabled():
+        if provider == "auto" and _xon_enabled():
             return await _xon_or_error(normalized)
         return _error(
             HIBP_SOURCE,

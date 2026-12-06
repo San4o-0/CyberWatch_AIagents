@@ -5,6 +5,7 @@ import type {
   ChatResponse,
   CheckDetail,
   CheckSummary,
+  EmailBreachResponse,
   LabDetail,
   LabResponse,
   LabStatus,
@@ -97,6 +98,11 @@ export const api = {
   listChecks: () => request<CheckSummary[]>('/checks'),
   getCheck: (id: string) => request<CheckDetail>(`/checks/${id}`),
   deleteCheck: (id: string) => request<void>(`/checks/${id}`, { method: 'DELETE' }),
+  checkEmail: (email: string) =>
+    request<EmailBreachResponse>('/breach/email', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {
       method: 'POST',

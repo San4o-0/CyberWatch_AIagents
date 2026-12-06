@@ -15,6 +15,7 @@ def _no_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server.XON_RATE_LIMITER, "min_interval_s", 0)
     monkeypatch.setenv("HIBP_API_KEY", "test-key")
     monkeypatch.setenv("XON_FALLBACK", "false")
+    monkeypatch.delenv("BREACH_PROVIDER", raising=False)
     monkeypatch.delenv("MCP_ENV_FILE", raising=False)
 
 
@@ -79,6 +80,7 @@ async def test_missing_key(monkeypatch: pytest.MonkeyPatch) -> None:
     result = await server.hibp_breaches("test@example.com")
     assert result["error"]["code"] == "unavailable"
     assert result["source"] == "HIBP"
+    assert "BREACH_PROVIDER=xon" in result["error"]["message"]
 
 
 async def test_email_is_not_written_to_logs(caplog: pytest.LogCaptureFixture) -> None:
@@ -123,6 +125,82 @@ async def test_xon_used_without_hibp_key(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result["breaches"][0]["data_classes"] == ["Email addresses", "Passwords"]
     assert result["breaches"][0]["is_verified"] is True
     assert "test@example.com" not in str(result)
+
+
+async def test_xon_provider_skips_hibp(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BREACH_PROVIDER", "xon")
+    with respx.mock:
+        xon_route = respx.get("https://api.xposedornot.com/v1/breach-analytics").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "ExposedBreaches": {
+                        "breaches_details": [
+                            {
+                                "breach": "Example",
+                                "xposed_date": "2024",
+                                "xposed_data": "Email addresses",
+                                "verified": "Yes",
+                            }
+                        ]
+                    }
+                },
+            )
+        )
+        hibp_route = respx.get(
+            url__regex=r"https://haveibeenpwned\.com/api/v3/breachedaccount/.+"
+        ).mock(return_value=httpx.Response(500))
+        result = await server.hibp_breaches("test@example.com")
+    assert xon_route.called
+    assert not hibp_route.called
+    assert result["source"] == "XposedOrNot"
+    assert result["found"] is True
+
+
+async def test_hibp_provider_does_not_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BREACH_PROVIDER", "hibp")
+    monkeypatch.setenv("XON_FALLBACK", "true")
+    with respx.mock:
+        xon_route = respx.get("https://api.xposedornot.com/v1/breach-analytics").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        respx.get(url__regex=r"https://haveibeenpwned\.com/api/v3/breachedaccount/.+").mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "6"})
+        )
+        result = await server.hibp_breaches("test@example.com")
+    assert not xon_route.called
+    assert result["source"] == "HIBP"
+    assert result["error"]["code"] == "rate_limited"
+
+
+async def test_auto_falls_back_on_invalid_hibp_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BREACH_PROVIDER", "auto")
+    monkeypatch.setenv("XON_FALLBACK", "true")
+    with respx.mock:
+        respx.get(url__regex=r"https://haveibeenpwned\.com/api/v3/breachedaccount/.+").mock(
+            return_value=httpx.Response(401)
+        )
+        xon_route = respx.get("https://api.xposedornot.com/v1/breach-analytics").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "ExposedBreaches": {
+                        "breaches_details": [
+                            {
+                                "breach": "Example",
+                                "xposed_date": "2024",
+                                "xposed_data": "Passwords",
+                                "verified": "Yes",
+                            }
+                        ]
+                    }
+                },
+            )
+        )
+        result = await server.hibp_breaches("test@example.com")
+    assert xon_route.called
+    assert result["source"] == "XposedOrNot"
+    assert result["found"] is True
 
 
 async def test_hibp_failure_falls_back_to_xon(monkeypatch: pytest.MonkeyPatch) -> None:
