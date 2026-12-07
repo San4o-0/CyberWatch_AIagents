@@ -30,31 +30,38 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header v-if="!isLanding" class="topbar">
-    <RouterLink class="brand" :to="homeTarget">CyberWatch</RouterLink>
-    <nav class="nav">
-      <template v-if="auth.isAuthenticated.value">
-        <RouterLink to="/chat">Чат</RouterLink>
-        <RouterLink to="/audit">Аудит сайту</RouterLink>
-        <RouterLink to="/scan">Сканер</RouterLink>
-        <RouterLink to="/tips">Поради</RouterLink>
-        <RouterLink to="/history">Історія</RouterLink>
-        <span class="user-email">{{ auth.state.user?.email }}</span>
-        <button class="link-button" type="button" @click="logout">Вийти</button>
-      </template>
-      <RouterLink v-else to="/login">Вхід</RouterLink>
-    </nav>
-  </header>
-  <main v-if="!isLanding" class="page">
-    <RouterView />
-  </main>
-  <div v-else class="page">
+  <div v-if="isLanding" class="page">
     <RouterView />
   </div>
-  <footer v-if="!isLanding" class="footer">
-    <p>
-      CyberWatch — навчальний проєкт. Перевірки не гарантують виявлення всіх загроз і не
-      замінюють поради фахівця.
-    </p>
-  </footer>
+  <div v-else class="app-shell">
+    <header class="topbar">
+      <RouterLink class="brand" :to="homeTarget">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        <span class="brand-word">Cyber<em>Watch</em></span>
+      </RouterLink>
+      <nav class="nav">
+        <template v-if="auth.isAuthenticated.value">
+          <RouterLink to="/chat">Чат</RouterLink>
+          <RouterLink to="/audit">Аудит сайту</RouterLink>
+          <RouterLink to="/scan">Сканер</RouterLink>
+          <RouterLink to="/tips">Поради</RouterLink>
+          <RouterLink to="/history">Історія</RouterLink>
+          <span class="user-email">{{ auth.state.user?.email }}</span>
+          <button class="link-button" type="button" @click="logout">Вийти</button>
+        </template>
+        <RouterLink v-else to="/login">Вхід</RouterLink>
+      </nav>
+    </header>
+    <main class="page">
+      <RouterView />
+    </main>
+    <footer class="footer">
+      <p>
+        CyberWatch — навчальний проєкт. Перевірки не гарантують виявлення всіх загроз і не
+        замінюють поради фахівця.
+      </p>
+    </footer>
+  </div>
 </template>

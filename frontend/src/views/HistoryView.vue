@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { api, errorMessage } from '../api/client'
@@ -63,6 +63,10 @@ function clearSelection(): void {
   selectedCheck.value = null
   selectedAudit.value = null
   selectedLab.value = null
+}
+
+function handleEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') clearSelection()
 }
 
 async function load(): Promise<void> {
@@ -164,7 +168,14 @@ async function removeLab(scan: LabSummary): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  window.addEventListener('keydown', handleEscape)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleEscape)
+})
 </script>
 
 <template>
