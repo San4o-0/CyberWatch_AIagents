@@ -13,9 +13,7 @@ def test_any_http_target_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
         "http://juice-shop:3000/login?x=1"
     )
     assert validate_target("https://example.com/path") == "https://example.com/path"
-    assert validate_target("http://192.168.1.10:8080/admin") == (
-        "http://192.168.1.10:8080/admin"
-    )
+    assert validate_target("http://192.168.1.10:8080/admin") == ("http://192.168.1.10:8080/admin")
 
 
 def test_default_targets_are_only_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
