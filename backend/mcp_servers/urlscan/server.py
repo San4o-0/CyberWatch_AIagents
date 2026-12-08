@@ -18,14 +18,16 @@ RATE_LIMITER = AsyncRateLimiter(float(os.environ.get("URLSCAN_MIN_INTERVAL_S", "
 BASE_URL = os.environ.get("URLSCAN_BASE_URL", "https://urlscan.io/api/v1").rstrip("/")
 
 
-def _headers() -> dict[str, str]:
+def _headers(*, required: bool = True) -> dict[str, str]:
     key = load_api_key("URLSCAN_API_KEY")
-    if not key:
+    if key:
+        return {"API-Key": key}
+    if required:
         raise ToolError(
             ToolErrorCode.UNAVAILABLE,
             "URLScan недоступний: не налаштовано ключ API",
         )
-    return {"API-Key": key}
+    return {}
 
 
 def _error(exc: ToolError) -> dict[str, object]:
@@ -126,7 +128,7 @@ async def urlscan_search(query: str) -> dict[str, Any]:
             search_query = f'page.url:"{normalized}"'
         else:
             search_query = f"domain:{normalize_domain(raw)}"
-        headers = _headers()
+        headers = _headers(required=False)
         await RATE_LIMITER.wait()
         payload = await fetch_json(
             "GET",
@@ -195,7 +197,7 @@ async def urlscan_result(uuid: str) -> dict[str, Any]:
         return error_payload(ToolErrorCode.INVALID_INPUT, "Некоректний ідентифікатор сканування")
 
     try:
-        headers = _headers()
+        headers = _headers(required=False)
         await RATE_LIMITER.wait()
         payload = await fetch_json(
             "GET",

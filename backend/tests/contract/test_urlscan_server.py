@@ -168,7 +168,22 @@ async def test_invalid_uuid() -> None:
     assert result["error"]["code"] == "invalid_input"
 
 
-async def test_missing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_search_without_key_uses_public_api(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("URLSCAN_API_KEY", raising=False)
-    result = await server.urlscan_search("example.com")
+    with respx.mock:
+        route = respx.get("https://urlscan.io/api/v1/search/").mock(
+            return_value=httpx.Response(200, json={"total": 0, "results": []})
+        )
+        result = await server.urlscan_search("example.com")
+    assert route.called
+    assert "API-Key" not in route.calls.last.request.headers
+    assert result["found"] is False
+
+
+async def test_submit_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("URLSCAN_API_KEY", raising=False)
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.post("https://urlscan.io/api/v1/scan/")
+        result = await server.urlscan_submit("https://example.com")
+    assert not route.called
     assert result["error"]["code"] == "unavailable"
