@@ -72,6 +72,33 @@ Docker-мережі.
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
+## Вхід через GitHub і Google
+
+Кнопки з'являються на сторінці входу, лише коли в `.env` заповнені ключі відповідного сервісу.
+Відкривайте застосунок саме за адресою з `PUBLIC_BASE_URL` (типово `http://127.0.0.1:8080`, а не
+`localhost`), інакше cookie захисту входу не збережеться.
+
+**GitHub.** Settings → Developer settings → OAuth Apps → New OAuth App:
+
+- Homepage URL: `http://127.0.0.1:8080`
+- Authorization callback URL: `http://127.0.0.1:8080/api/auth/oauth/github/callback`
+
+Скопіюйте Client ID і згенеруйте Client secret у `GITHUB_CLIENT_ID` та `GITHUB_CLIENT_SECRET`.
+
+**Google.** [console.cloud.google.com](https://console.cloud.google.com) → APIs & Services:
+
+1. OAuth consent screen → External, додайте свою пошту в Test users.
+2. Credentials → Create credentials → OAuth client ID → Web application.
+3. Authorized redirect URI: `http://127.0.0.1:8080/api/auth/oauth/google/callback`.
+
+Скопіюйте ключі в `GOOGLE_CLIENT_ID` та `GOOGLE_CLIENT_SECRET` і перезапустіть backend:
+`docker compose up -d backend`.
+
+Як це працює: після входу провайдер повертає підтверджену пошту. Якщо акаунт із такою поштою вже
+є, вхід прив'язується до нього; інакше створюється новий акаунт без пароля. Захист від CSRF —
+підписаний `state` і `HttpOnly`-cookie з одноразовим значенням; токен CyberWatch повертається у
+фрагменті URL (`#`), тож не потрапляє в логи сервера.
+
 ## Lab-профіль
 
 ```powershell
