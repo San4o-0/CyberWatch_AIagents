@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { errorMessage } from '../api/client'
+import { api, errorMessage } from '../api/client'
+import type { OAuthProviderInfo } from '../api/types'
 import { auth } from '../auth'
 
 const router = useRouter()
@@ -48,6 +49,43 @@ async function submit(): Promise<void> {
   }
 }
 
+const providers = ref<OAuthProviderInfo[]>([])
+
+function startOAuth(provider: string): void {
+  loading.value = true
+  window.location.href = api.oauthStartUrl(provider)
+}
+
+async function completeOAuth(): Promise<void> {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+  const token = fragment.get('oauth_token')
+  const oauthError = fragment.get('oauth_error')
+  if (!token && !oauthError) return
+  window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  if (oauthError) {
+    error.value = oauthError
+    return
+  }
+  loading.value = true
+  try {
+    await auth.acceptToken(token as string)
+    redirectAfterAuth()
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(async () => {
+  await completeOAuth()
+  try {
+    providers.value = (await api.oauthProviders()).providers
+  } catch {
+    providers.value = []
+  }
+})
+
 async function useDemo(): Promise<void> {
   email.value = 'demo@cyberwatch.com'
   password.value = 'CyberWatch2026!'
@@ -65,6 +103,20 @@ async function useDemo(): Promise<void> {
         CyberWatch перевіряє посилання, домени, пошту та підозрілі повідомлення. Рівень ризику
         рахує код, а ШІ лише пояснює результат.
       </p>
+
+      <div v-if="providers.length" class="oauth-buttons">
+        <button
+          v-for="provider in providers"
+          :key="provider.id"
+          class="secondary-button oauth-button"
+          type="button"
+          :disabled="loading"
+          @click="startOAuth(provider.id)"
+        >
+          {{ isRegister ? 'Зареєструватися' : 'Продовжити' }} з {{ provider.title }}
+        </button>
+        <p class="oauth-divider"><span>або поштою</span></p>
+      </div>
 
       <form class="form" @submit.prevent="submit">
         <label class="field">

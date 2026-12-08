@@ -207,6 +207,11 @@ export interface User {
   created_at: string
 }
 
+export interface OAuthProviderInfo {
+  id: string
+  title: string
+}
+
 export interface TokenResponse {
   access_token: string
   token_type: string

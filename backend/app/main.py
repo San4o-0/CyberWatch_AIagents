@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.api import actions, audit, auth, breach, chat, checks, lab, system
+from app.api import actions, audit, auth, breach, chat, checks, lab, oauth, system
 from app.config import settings
 from app.db.session import DB_ERRORS
 from app.mcp_client.client import mcp_hub
@@ -77,6 +77,7 @@ for _error in DB_ERRORS:
     app.add_exception_handler(_error, database_unavailable)
 
 app.include_router(auth.router)
+app.include_router(oauth.router)
 app.include_router(chat.router)
 app.include_router(actions.router)
 app.include_router(checks.router)

@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     demo_email: str = "demo@cyberwatch.com"
     demo_password: str = "CyberWatch2026!"
 
+    public_base_url: str = "http://127.0.0.1:8080"
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    oauth_state_ttl_minutes: int = 10
+
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     openai_model: str = "gpt-4o-mini"

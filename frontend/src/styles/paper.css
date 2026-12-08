@@ -1155,6 +1155,33 @@ body::after {
   color: var(--ink);
 }
 
+.app-shell .oauth-buttons {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 2px;
+}
+
+.app-shell .oauth-button {
+  width: 100%;
+  justify-content: center;
+}
+
+.app-shell .oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.app-shell .oauth-divider::before,
+.app-shell .oauth-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
 /* Footer */
 
 .app-shell .footer {

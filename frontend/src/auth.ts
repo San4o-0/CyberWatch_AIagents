@@ -55,6 +55,16 @@ export const auth = {
       persist(null, null)
     }
   },
+  async acceptToken(token: string): Promise<void> {
+    persist(token, null)
+    try {
+      const user = await api.me()
+      persist(token, user)
+    } catch (caught) {
+      persist(null, null)
+      throw caught
+    }
+  },
   async restore(): Promise<void> {
     if (!state.token) return
     try {

@@ -10,6 +10,7 @@ import type {
   LabResponse,
   LabStatus,
   LabSummary,
+  OAuthProviderInfo,
   TokenResponse,
   User,
 } from './types'
@@ -86,6 +87,8 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   me: () => request<User>('/auth/me'),
+  oauthProviders: () => request<{ providers: OAuthProviderInfo[] }>('/auth/oauth/providers'),
+  oauthStartUrl: (provider: string) => `${BASE}/auth/oauth/${encodeURIComponent(provider)}/start`,
   chat: (message: string, conversationId?: string | null) =>
     request<ChatResponse>('/chat', {
       method: 'POST',

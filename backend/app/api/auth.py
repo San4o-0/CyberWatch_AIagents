@@ -47,7 +47,11 @@ async def register(payload: RegisterRequest, session: DbSession) -> TokenRespons
 async def login(payload: LoginRequest, session: DbSession) -> TokenResponse:
     email = str(payload.email).strip().lower()
     user = await session.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Невірна пошта або пароль",
