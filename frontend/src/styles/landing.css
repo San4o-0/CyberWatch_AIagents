@@ -21,9 +21,9 @@
   --success: #2f6b4a;
   --shadow: 0 26px 70px rgba(22, 22, 19, 0.13);
   --radius: 2px;
-  --font-display: 'Literata', 'Times New Roman', serif;
-  --font-body: 'Golos Text', 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+  --font-display: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: Consolas, 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --header-h: 78px;
   color-scheme: light;
   position: relative;
