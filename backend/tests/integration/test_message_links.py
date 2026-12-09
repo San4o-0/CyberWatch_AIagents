@@ -69,3 +69,24 @@ async def test_links_on_same_domain_are_checked_once() -> None:
         "https://pay.example/b",
     ]
     assert MESSAGE_BUDGET_WARNING not in collected.warnings
+
+
+async def test_missing_domain_is_reported_clearly() -> None:
+    from app.agent.collection import collect_domain
+
+    hub = FakeHub(
+        {
+            "vt_domain_report": {"found": False},
+            "domain_rdap": {"found": False},
+            "domain_dns": {
+                "found": False,
+                "domain": "no-such-brand-xyz.com",
+                "errors": ["nxdomain"],
+            },
+        }
+    )
+    collected = await collect_domain("no-such-brand-xyz.com", ToolCaller(hub, None, max_calls=8))
+
+    assert "domain_not_found" in [signal.signal_id for signal in collected.signals]
+    assert "DNS" in collected.sources_answered
+    assert not any(warning.startswith("DNS:") for warning in collected.warnings)

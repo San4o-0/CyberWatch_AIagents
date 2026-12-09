@@ -61,6 +61,16 @@ def signal_fact(signal: RiskSignal) -> str:
         names = value.get("breaches") or []
         label = ", ".join(str(name) for name in names[:5])
         return f"Пошта з'являється у {count} відомих витоках: {label}."
+    if signal.signal_id == "domain_not_found":
+        return (
+            "Такого домену не існує: DNS не знаходить адреси. Сторінка не відкриється — "
+            "можливо, це помилка в адресі або домен уже видалили."
+        )
+    if signal.signal_id == "risky_tld":
+        return f"Домен у зоні .{value.get('tld')}, яку часто використовують для фішингу."
+    if signal.signal_id == "phishing_keywords":
+        words = ", ".join(str(word) for word in value.get("words") or [])
+        return f"В адресі є слова, типові для фішингових сайтів: {words}."
     return "Знайдено підозрілу ознаку."
 
 
@@ -271,6 +281,11 @@ def template_report(
     if any(signal.signal_id == "lookalike_brand" for signal in result.signals):
         recommendations.append(
             "Схоже на підробку бренду: перейдіть на офіційний сайт, набравши адресу вручну."
+        )
+    if any(signal.signal_id == "domain_not_found" for signal in result.signals):
+        recommendations.append(
+            "Перевірте, чи правильно написана адреса; якщо посилання прийшло в повідомленні, "
+            "не довіряйте відправнику."
         )
     if any(signal.signal_id == "message_manipulation" for signal in result.signals):
         recommendations.append(

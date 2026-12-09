@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.consent import propose_action
 from app.agent.registry import TOOLS
 from app.agent.signals import (
+    dns_exists,
+    dns_signals,
+    domain_shape_signals,
     hibp_signals,
     lookalike_signals,
     message_signals,
@@ -305,10 +308,13 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
         answered=collected.sources_answered,
         failed=collected.sources_failed,
         warnings=collected.warnings,
+        definitive_negative=dns.ok and dns_exists(dns.data or {}) is False,
     )
     collected.evidence["domain_dns"] = dns_data
+    collected.signals.extend(dns_signals(dns_data))
 
     collected.signals.extend(lookalike_signals(normalized.host))
+    collected.signals.extend(domain_shape_signals(normalized.host))
 
     if url_data.get("found") is not True:
         collected.consents.append(
@@ -370,10 +376,13 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
         answered=collected.sources_answered,
         failed=collected.sources_failed,
         warnings=collected.warnings,
+        definitive_negative=dns.ok and dns_exists(dns.data or {}) is False,
     )
     collected.evidence["domain_dns"] = dns_data
+    collected.signals.extend(dns_signals(dns_data))
 
     collected.signals.extend(lookalike_signals(host))
+    collected.signals.extend(domain_shape_signals(host))
     finish_status(collected)
     return collected
 
@@ -437,6 +446,7 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
             continue
         targets.append((index, normalized))
         collected.signals.extend(lookalike_signals(normalized.host))
+        collected.signals.extend(domain_shape_signals(normalized.host))
 
     limit = caller.max_calls or settings.agent_max_tool_calls
 
