@@ -66,6 +66,50 @@ def signal_fact(signal: RiskSignal) -> str:
             "Такого домену не існує: DNS не знаходить адреси. Сторінка не відкриється — "
             "можливо, це помилка в адресі або домен уже видалили."
         )
+    if signal.signal_id == "vt_file_reputation":
+        malicious = int(value.get("malicious") or 0)
+        suspicious = int(value.get("suspicious") or 0)
+        threat_label = value.get("threat_label")
+        threat = f" Загроза: {threat_label}." if threat_label else ""
+        return (
+            f"VirusTotal: {malicious} антивірусів позначили файл шкідливим, "
+            f"{suspicious} — підозрілим.{threat}"
+        )
+    if signal.signal_id == "file_double_extension":
+        return (
+            f"Подвійне розширення: файл видає себе за .{value.get('shown_as')}, "
+            f"а насправді це .{value.get('real_extension')} — програма або скрипт."
+        )
+    if signal.signal_id == "file_bidi_trick":
+        return (
+            "У назві файлу є невидимий символ, що перевертає текст: справжнє розширення "
+            "приховано. Це типовий прийом для маскування програм."
+        )
+    if signal.signal_id == "file_disguised_executable":
+        return (
+            f"Насправді це виконувана програма, хоча розширення — {value.get('extension')}. "
+            "Файл замаскований."
+        )
+    if signal.signal_id == "file_script":
+        return (
+            f"Це скрипт (.{value.get('extension')}): він виконує команди на комп'ютері "
+            "одразу після відкриття."
+        )
+    if signal.signal_id == "file_executable":
+        return (
+            f"Це програма (.{value.get('extension')}): запускайте її, лише якщо завантажили "
+            "з офіційного сайту розробника."
+        )
+    if signal.signal_id == "file_macro":
+        return (
+            f"Документ із макросами (.{value.get('extension')}): макроси можуть запустити "
+            "шкідливий код."
+        )
+    if signal.signal_id == "file_disk_image":
+        return (
+            f"Образ диска (.{value.get('extension')}): у таких файлах часто ховають програми, "
+            "щоб обійти захист пошти й браузера."
+        )
     if signal.signal_id == "email_domain_missing":
         return (
             f"Домену пошти {value.get('domain')} не існує — на таку адресу не можна надіслати "
@@ -271,6 +315,22 @@ def template_report(
             ]
         )
     signal_ids = {signal.signal_id for signal in result.signals}
+    if kind is CheckKind.FILE:
+        recommendations.extend(
+            [
+                "Не відкривайте файл, якщо не чекали його або не впевнені у відправнику.",
+                "Завантажуйте програми лише з офіційних сайтів розробників.",
+            ]
+        )
+        if "file_macro" in signal_ids:
+            recommendations.append(
+                "Відкрийте документ у режимі захищеного перегляду й не вмикайте макроси."
+            )
+        if signal_ids & {"file_double_extension", "file_bidi_trick", "file_disguised_executable"}:
+            recommendations.append(
+                "Файл замаскований: видаліть його і не пересилайте іншим; якщо вже запустили — "
+                "перевірте комп'ютер антивірусом і змініть паролі з іншого пристрою."
+            )
     if signal_ids & {"email_domain_missing", "email_domain_lookalike"}:
         recommendations.append(
             "Не відповідайте на листи з цієї адреси й не переходьте за посиланнями з них: "

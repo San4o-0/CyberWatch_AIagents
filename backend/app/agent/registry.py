@@ -78,6 +78,20 @@ TOOLS: dict[str, ToolSpec] = {
             _DOMAIN_SCHEMA,
         ),
         ToolSpec(
+            "vt_file_report",
+            "virustotal",
+            "Читає наявний звіт VirusTotal для файлу за SHA-256: кількість шкідливих рушіїв, "
+            "тип файлу, цифровий підпис і назву загрози. Сам файл не надсилається.",
+            {
+                "type": "object",
+                "properties": {
+                    "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+                },
+                "required": ["sha256"],
+                "additionalProperties": False,
+            },
+        ),
+        ToolSpec(
             "vt_submit_url",
             "virustotal",
             "Запускає нове сканування URL у VirusTotal. Побічний ефект: URL стає відомим "

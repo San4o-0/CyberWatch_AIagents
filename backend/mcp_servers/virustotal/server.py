@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -88,6 +89,59 @@ async def vt_url_report(url: str) -> dict[str, Any]:
         "times_submitted": attributes.get("times_submitted"),
         "last_final_url": attributes.get("last_final_url"),
         "permalink": f"https://www.virustotal.com/gui/url/{_url_id(normalized)}",
+    }
+
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@mcp.tool()
+async def vt_file_report(sha256: str) -> dict[str, Any]:
+    """Наявний звіт VirusTotal для файлу за SHA-256: спрацювання, тип, підпис, загроза."""
+    digest = sha256.strip().lower()
+    if not _SHA256.match(digest):
+        return error_payload(ToolErrorCode.INVALID_INPUT, "Некоректний SHA-256")
+    try:
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json("GET", f"{BASE_URL}/files/{digest}", headers=headers)
+    except ToolError as exc:
+        if exc.code is ToolErrorCode.NOT_FOUND:
+            return {"found": False, "sha256": digest}
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal повернув неочікувану відповідь")
+    attributes = payload["data"].get("attributes")
+    if not isinstance(attributes, dict):
+        attributes = {}
+    stats = attributes.get("last_analysis_stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    signature = attributes.get("signature_info")
+    if not isinstance(signature, dict):
+        signature = {}
+    threat = attributes.get("popular_threat_classification")
+    if not isinstance(threat, dict):
+        threat = {}
+    return {
+        "found": True,
+        "sha256": digest,
+        "malicious": int(stats.get("malicious", 0)),
+        "suspicious": int(stats.get("suspicious", 0)),
+        "harmless": int(stats.get("harmless", 0)),
+        "undetected": int(stats.get("undetected", 0)),
+        "type_description": attributes.get("type_description"),
+        "meaningful_name": attributes.get("meaningful_name"),
+        "size": attributes.get("size"),
+        "threat_label": threat.get("suggested_threat_label"),
+        "signed": signature.get("verified"),
+        "signers": signature.get("signers"),
+        "first_submission_date": _iso(attributes.get("first_submission_date")),
+        "last_analysis_date": _iso(attributes.get("last_analysis_date")),
+        "permalink": f"https://www.virustotal.com/gui/file/{digest}",
     }
 
 

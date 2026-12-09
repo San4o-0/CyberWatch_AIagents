@@ -211,7 +211,7 @@ class ToolCaller:
         return result
 
 
-def _record_source(
+def record_source(
     result: ToolResult,
     *,
     label: str,
@@ -259,7 +259,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     )
 
     url_report = await caller.call("vt_url_report", {"url": normalized.url})
-    url_data = _record_source(
+    url_data = record_source(
         url_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -270,7 +270,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_url_report"] = url_data
 
     scan_search = await caller.call("urlscan_search", {"query": domain})
-    scan_data = _record_source(
+    scan_data = record_source(
         scan_search,
         label="URLScan",
         answered=collected.sources_answered,
@@ -281,7 +281,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["urlscan_search"] = scan_data
 
     domain_report = await caller.call("vt_domain_report", {"domain": domain})
-    domain_data = _record_source(
+    domain_data = record_source(
         domain_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -292,7 +292,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_domain_report"] = domain_data
 
     rdap = await caller.call("domain_rdap", {"domain": domain})
-    rdap_data = _record_source(
+    rdap_data = record_source(
         rdap,
         label="RDAP",
         answered=collected.sources_answered,
@@ -303,7 +303,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["domain_rdap"] = rdap_data
 
     dns = await caller.call("domain_dns", {"domain": domain})
-    dns_data = _record_source(
+    dns_data = record_source(
         dns,
         label="DNS",
         answered=collected.sources_answered,
@@ -349,7 +349,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     )
 
     domain_report = await caller.call("vt_domain_report", {"domain": registrable})
-    domain_data = _record_source(
+    domain_data = record_source(
         domain_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -360,7 +360,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_domain_report"] = domain_data
 
     rdap = await caller.call("domain_rdap", {"domain": registrable})
-    rdap_data = _record_source(
+    rdap_data = record_source(
         rdap,
         label="RDAP",
         answered=collected.sources_answered,
@@ -371,7 +371,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     collected.evidence["domain_rdap"] = rdap_data
 
     dns = await caller.call("domain_dns", {"domain": registrable})
-    dns_data = _record_source(
+    dns_data = record_source(
         dns,
         label="DNS",
         answered=collected.sources_answered,
@@ -412,7 +412,7 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     source_label = "HIBP"
     if isinstance(result.data, dict) and result.data.get("source"):
         source_label = str(result.data["source"])
-    data = _record_source(
+    data = record_source(
         result,
         label=source_label,
         answered=collected.sources_answered,
@@ -466,7 +466,7 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
         return False
 
     async def record(tool: str, args: dict[str, Any], label: str, key: str) -> dict[str, Any]:
-        data = _record_source(
+        data = record_source(
             await caller.call(tool, args),
             label=label,
             answered=collected.sources_answered,
