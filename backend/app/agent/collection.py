@@ -16,6 +16,7 @@ from app.agent.signals import (
     dns_exists,
     dns_signals,
     domain_shape_signals,
+    email_domain_signals,
     hibp_signals,
     lookalike_signals,
     message_signals,
@@ -421,6 +422,13 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     )
     collected.signals.extend(hibp_signals(data))
     collected.evidence["hibp_breaches"] = data
+
+    domain = normalized.rsplit("@", 1)[1].lower()
+    dns = await caller.call("domain_dns", {"domain": domain})
+    dns_data = dns.data if dns.ok and isinstance(dns.data, dict) else None
+    if dns_data is not None and dns_exists(dns_data) is not None:
+        collected.sources_answered.append("DNS")
+    collected.signals.extend(email_domain_signals(domain, dns_data))
     finish_status(collected)
     return collected
 

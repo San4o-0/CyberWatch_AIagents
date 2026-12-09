@@ -273,3 +273,7 @@ def lookalike_check(domain: str) -> LookalikeMatch | None:
                 )
 
     return None
+
+
+def edit_distance(left: str, right: str, limit: int) -> int:
+    return _levenshtein(left, right, limit)

@@ -66,6 +66,23 @@ def signal_fact(signal: RiskSignal) -> str:
             "Такого домену не існує: DNS не знаходить адреси. Сторінка не відкриється — "
             "можливо, це помилка в адресі або домен уже видалили."
         )
+    if signal.signal_id == "email_domain_missing":
+        return (
+            f"Домену пошти {value.get('domain')} не існує — на таку адресу не можна надіслати "
+            "лист. Якщо лист прийшов «з неї», відправника підроблено."
+        )
+    if signal.signal_id == "email_no_mx":
+        return f"Домен {value.get('domain')} не приймає пошту: у нього немає MX-записів."
+    if signal.signal_id == "email_disposable":
+        return (
+            f"{value.get('domain')} — сервіс одноразової пошти. Такі адреси не використовують "
+            "для справжніх акаунтів, банків чи держсервісів."
+        )
+    if signal.signal_id == "email_domain_lookalike":
+        return (
+            f"Домен {value.get('domain')} схожий на {value.get('imitates')}, але це інший домен — "
+            "типовий прийом шахраїв."
+        )
     if signal.signal_id == "risky_tld":
         return f"Домен у зоні .{value.get('tld')}, яку часто використовують для фішингу."
     if signal.signal_id == "phishing_keywords":
@@ -253,7 +270,20 @@ def template_report(
                 "Не вводьте пароль, код підтвердження чи дані картки на незнайомих сторінках.",
             ]
         )
-    if kind is CheckKind.EMAIL:
+    signal_ids = {signal.signal_id for signal in result.signals}
+    if signal_ids & {"email_domain_missing", "email_domain_lookalike"}:
+        recommendations.append(
+            "Не відповідайте на листи з цієї адреси й не переходьте за посиланнями з них: "
+            "справжні сервіси пишуть зі своїх офіційних доменів."
+        )
+    if "email_disposable" in signal_ids:
+        recommendations.append(
+            "Для банку, держсервісів і важливих акаунтів використовуйте постійну пошту, "
+            "а не одноразову."
+        )
+    if kind is CheckKind.EMAIL and (
+        email_signal is not None or not signal_ids & {"email_domain_missing"}
+    ):
         recommendations.extend(
             [
                 "Змініть пароль у сервісах, які з'явилися у витоках, і ввімкніть "
