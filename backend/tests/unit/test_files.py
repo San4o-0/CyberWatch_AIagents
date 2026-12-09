@@ -59,3 +59,8 @@ def test_virustotal_thresholds() -> None:
     high = vt_file_signals({"found": True, "malicious": 12, "threat_label": "trojan.agent"})
     assert high[0].impact is Impact.HIGH
     assert high[0].value["threat_label"] == "trojan.agent"
+
+
+def test_rare_executables_are_not_called_scripts() -> None:
+    assert ids("eicar.com") == ["file_rare_executable"]
+    assert ids("cv.pdf.scr", PE) == ["file_double_extension", "file_rare_executable"]

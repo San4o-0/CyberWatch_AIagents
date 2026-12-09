@@ -8,11 +8,9 @@ from app.analysis.risk_score import Impact, RiskSignal
 EXECUTABLE_EXTENSIONS = frozenset(
     {"exe", "msi", "msix", "appx", "dll", "cpl", "msc", "apk", "jar", "run", "bin", "elf"}
 )
+RARE_EXECUTABLE_EXTENSIONS = frozenset({"scr", "com", "pif", "cpl"})
 SCRIPT_EXTENSIONS = frozenset(
     {
-        "scr",
-        "com",
-        "pif",
         "bat",
         "cmd",
         "ps1",
@@ -74,7 +72,7 @@ _MAGIC = (
     ("47494638", "gif"),
 )
 _NATIVE_EXTENSIONS = {
-    "pe": EXECUTABLE_EXTENSIONS | {"scr", "com", "pif", "sys", "ocx", "efi"},
+    "pe": EXECUTABLE_EXTENSIONS | RARE_EXECUTABLE_EXTENSIONS | {"sys", "ocx", "efi"},
     "elf": {"elf", "bin", "run", "so", "out"},
     "macho": {"app", "dylib", "bin"},
 }
@@ -111,7 +109,11 @@ def file_name_signals(file_name: str, magic_hex: str) -> list[RiskSignal]:
     if (
         len(extensions) >= 2
         and extensions[-2] in DECOY_EXTENSIONS
-        and (last in EXECUTABLE_EXTENSIONS or last in SCRIPT_EXTENSIONS)
+        and (
+            last in EXECUTABLE_EXTENSIONS
+            or last in SCRIPT_EXTENSIONS
+            or last in RARE_EXECUTABLE_EXTENSIONS
+        )
     ):
         signals.append(
             _signal(
@@ -130,7 +132,9 @@ def file_name_signals(file_name: str, magic_hex: str) -> list[RiskSignal]:
             )
         )
 
-    if last in SCRIPT_EXTENSIONS:
+    if last in RARE_EXECUTABLE_EXTENSIONS:
+        signals.append(_signal("file_rare_executable", Impact.MEDIUM, {"extension": last}))
+    elif last in SCRIPT_EXTENSIONS:
         signals.append(_signal("file_script", Impact.MEDIUM, {"extension": last}))
     elif last in EXECUTABLE_EXTENSIONS or real_type in _NATIVE_EXTENSIONS:
         signals.append(_signal("file_executable", Impact.LOW, {"extension": last or real_type}))

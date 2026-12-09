@@ -112,3 +112,19 @@ async def test_email_on_missing_domain_is_medium_risk() -> None:
         call[1].get("domain") == "nope-zz91.com" for call in hub.calls if call[0] == "domain_dns"
     )
     assert "user@nope-zz91.com" not in str([signal.value for signal in risk.signals])
+
+
+async def test_missing_domain_hides_certificate_noise() -> None:
+    from app.agent.collection import collect_domain
+
+    hub = FakeHub(
+        {
+            "vt_domain_report": {"found": True, "last_https_certificate": None},
+            "domain_rdap": {"found": False},
+            "domain_dns": {"found": False, "errors": ["nxdomain"]},
+        }
+    )
+    collected = await collect_domain("ghost-domain-zz.com", ToolCaller(hub, None, max_calls=8))
+    signal_ids = [signal.signal_id for signal in collected.signals]
+    assert "domain_not_found" in signal_ids
+    assert "https_certificate" not in signal_ids

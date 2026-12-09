@@ -531,6 +531,10 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
 
 
 def finish_status(collected: Collected) -> None:
+    if any(signal.signal_id == "domain_not_found" for signal in collected.signals):
+        collected.signals = [
+            signal for signal in collected.signals if signal.signal_id != "https_certificate"
+        ]
     collected.sources_answered = _unique(collected.sources_answered)
     collected.sources_failed = _unique(collected.sources_failed)
     collected.warnings = _unique(collected.warnings)

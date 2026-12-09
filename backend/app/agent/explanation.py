@@ -92,8 +92,13 @@ def signal_fact(signal: RiskSignal) -> str:
         )
     if signal.signal_id == "file_script":
         return (
-            f"Це скрипт (.{value.get('extension')}): він виконує команди на комп'ютері "
-            "одразу після відкриття."
+            f"Це скрипт або ярлик (.{value.get('extension')}): він може виконати команди "
+            "на комп'ютері одразу після відкриття."
+        )
+    if signal.signal_id == "file_rare_executable":
+        return (
+            f"Це програма рідкісного типу (.{value.get('extension')}): звичайний софт так "
+            "не поширюють, у таких файлах часто ховають шкідливий код."
         )
     if signal.signal_id == "file_executable":
         return (
