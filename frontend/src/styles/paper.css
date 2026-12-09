@@ -456,6 +456,223 @@ body::after {
   border-top: 1px solid var(--line);
 }
 
+.app-shell .report-clean {
+  padding: clamp(18px, 3.4vw, 26px);
+}
+
+.app-shell .report-clean .report-head {
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.app-shell .report-clean .report-head h2 {
+  font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+}
+
+.app-shell .report-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.app-shell .source-tag-fail {
+  color: var(--red);
+  border-color: rgba(169, 45, 37, 0.3);
+  background: rgba(169, 45, 37, 0.05);
+}
+
+.app-shell .report-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.app-shell .report-metric strong {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.app-shell .report-metric span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.app-shell .finding-list-clean {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.app-shell .finding-list-clean li {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.app-shell .finding-list-clean p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.app-shell .finding-list-clean blockquote {
+  margin: 8px 0 0;
+}
+
+.app-shell .recommendation-list-clean {
+  padding-left: 18px;
+}
+
+.app-shell .recommendation-list-clean li {
+  margin-bottom: 8px;
+}
+
+.app-shell .report-empty {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+.app-shell .report-details {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.app-shell .report-more {
+  margin-top: 10px;
+}
+
+.app-shell .report-more summary {
+  cursor: pointer;
+  color: var(--signal);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.app-shell .report-more .recommendation-list {
+  margin-top: 8px;
+}
+
+.app-shell .report-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.app-shell .report-details p {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}
+
+.app-shell .warning-details summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.app-shell .warning-details[open] summary {
+  margin-bottom: 8px;
+}
+
+.app-shell .report-print {
+  border: 0;
+  background: transparent;
+  color: var(--signal);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.app-shell .breach-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-shell .breach-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-shell .breach-row:last-child {
+  border-bottom: 0;
+}
+
+.app-shell .breach-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-shell .breach-row-head strong {
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+.app-shell .breach-date {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.app-shell .breach-data {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+
+.app-shell .breach-flags {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--amber);
+  font-size: 0.72rem;
+}
+
+.app-shell .profile-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.app-shell .profile-grid li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  background: var(--paper);
+}
+
+.app-shell .profile-grid li span {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-shell .profile-grid li a {
+  color: var(--signal);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
 .app-shell .risk-badge {
   border: 1px solid currentColor;
   border-radius: 2px;

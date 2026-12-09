@@ -219,7 +219,8 @@ async def test_rejected_explanation_uses_template_without_partial(
     assert response.status is RunStatus.COMPLETED
     assert response.report is not None
     assert response.report.risk_level is RiskLevel.HIGH
-    assert any("шаблонний звіт" in warning for warning in response.warnings)
+    assert response.warnings == []
+    assert "серйозні ознаки" in response.report.summary.lower()
     run = await stored_run(db_session, response.run_id)
     assert {"type": "explanation", "result": "rejected"} in run.steps
 

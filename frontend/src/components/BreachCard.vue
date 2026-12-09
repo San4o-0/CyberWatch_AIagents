@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { BreachItem, Report } from '../api/types'
 import RiskBadge from './RiskBadge.vue'
 
 const props = defineProps<{ report: Report; target?: string }>()
+
+const recommendations = computed(() => props.report.recommendations.slice(0, 3))
+const failedSources = computed(() => props.report.sources_failed ?? [])
 
 function formatCount(value: number | null | undefined): string {
   if (typeof value !== 'number') return '—'
@@ -23,7 +28,7 @@ function printReport(): void {
 </script>
 
 <template>
-  <article class="report-card" :class="`report-accent-${props.report.risk_level}`">
+  <article class="report-card report-clean" :class="`report-accent-${props.report.risk_level}`">
     <header class="report-head">
       <div>
         <p class="eyebrow">Витоки пошти · {{ props.report.breach_source || 'перевірка витоків' }}</p>
@@ -34,63 +39,69 @@ function printReport(): void {
 
     <p class="report-summary">{{ props.report.summary }}</p>
 
-    <div class="lab-counts">
-      <span class="audit-count" :class="props.report.breaches.length ? 'warn' : 'pass'">
-        Знайдено витоків: {{ formatCount(props.report.breach_count ?? props.report.breaches.length) }}
-      </span>
-      <span class="source-tag">{{ props.report.breach_source || 'перевірка витоків' }}</span>
+    <div class="report-metric">
+      <strong>{{ formatCount(props.report.breach_count ?? props.report.breaches.length) }}</strong>
+      <span>{{ props.report.breaches.length ? 'знайдених витоків' : 'витоків не знайдено' }}</span>
     </div>
 
-    <section class="report-section">
+    <div v-if="props.report.sources.length || failedSources.length" class="report-sources">
+      <span v-for="source in props.report.sources" :key="`ok-${source}`" class="source-tag">
+        {{ source }}
+      </span>
+      <span
+        v-for="source in failedSources"
+        :key="`fail-${source}`"
+        class="source-tag source-tag-fail"
+      >
+        {{ source }} · недоступний
+      </span>
+    </div>
+
+    <section v-if="props.report.breaches.length" class="report-section">
       <h3>Відомі витоки</h3>
-      <p v-if="props.report.breaches.length === 0" class="muted">
-        Цю пошту не знайдено у відомих витоках. Це не гарантує, що акаунт ніколи не був
-        скомпрометований.
-      </p>
-      <ul v-else class="audit-check-list">
+      <ul class="breach-list">
         <li
           v-for="(item, index) in props.report.breaches"
           :key="`${item.name}-${item.breach_date}-${index}`"
-          class="breach-item"
+          class="breach-row"
         >
-          <strong>{{ item.name || item.title || 'Невідомий сервіс' }}</strong>
-          <div class="breach-meta">
-            <span v-if="item.breach_date" class="source-tag">{{ item.breach_date }}</span>
-            <span v-if="item.domain" class="source-tag">{{ item.domain }}</span>
-            <span v-if="item.pwn_count !== null" class="source-tag">
-              записів: {{ formatCount(item.pwn_count) }}
-            </span>
-            <span v-for="flag in breachFlags(item)" :key="flag" class="source-tag">{{ flag }}</span>
+          <div class="breach-row-head">
+            <strong>{{ item.name || item.title || 'Невідомий сервіс' }}</strong>
+            <span v-if="item.breach_date" class="breach-date">{{ item.breach_date }}</span>
           </div>
-          <div v-if="item.data_classes.length" class="breach-tags">
-            <span v-for="dataClass in item.data_classes" :key="dataClass" class="source-tag">
-              {{ dataClass }}
-            </span>
+          <p v-if="item.data_classes.length" class="breach-data">
+            {{ item.data_classes.join(', ') }}
+          </p>
+          <div v-if="breachFlags(item).length" class="breach-flags">
+            <span v-for="flag in breachFlags(item)" :key="flag">{{ flag }}</span>
           </div>
         </li>
       </ul>
     </section>
 
-    <section v-if="props.report.recommendations.length" class="report-section">
+    <p v-else class="report-empty">
+      Цю пошту не знайдено у відомих витоках. Це не гарантує, що акаунт ніколи не був
+      скомпрометований.
+    </p>
+
+    <section v-if="recommendations.length" class="report-section">
       <h3>Що робити</h3>
-      <ol class="recommendation-list">
-        <li v-for="(recommendation, index) in props.report.recommendations" :key="index">
+      <ol class="recommendation-list recommendation-list-clean">
+        <li v-for="(recommendation, index) in recommendations" :key="index">
           {{ recommendation }}
         </li>
       </ol>
     </section>
 
-    <section class="report-section">
-      <h3>Межі перевірки</h3>
+    <details class="report-details">
+      <summary>Межі перевірки</summary>
       <p class="muted">{{ props.report.limitations }}</p>
-    </section>
+    </details>
 
     <footer class="report-footer">
-      <div class="sources">
-        <span v-for="source in props.report.sources" :key="source" class="source-tag">{{ source }}</span>
-      </div>
-      <button class="secondary-button no-print" type="button" @click="printReport">
-        Зберегти PDF
+      <span class="muted small">Не є гарантією повної безпеки.</span>
+      <button class="report-print no-print" type="button" @click="printReport">
+        Надрукувати
       </button>
     </footer>
   </article>

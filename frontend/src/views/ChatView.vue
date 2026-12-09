@@ -7,6 +7,7 @@ import BreachCard from '../components/BreachCard.vue'
 import ConsentCard from '../components/ConsentCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import ScanResultCard from '../components/ScanResult.vue'
+import UsernameCard from '../components/UsernameCard.vue'
 
 interface ChatMessage {
   id: number
@@ -17,6 +18,7 @@ interface ChatMessage {
   warnings?: string[]
   scan?: ScanResult
   status?: RunStatus
+  target?: string
 }
 
 const examples = [
@@ -29,6 +31,11 @@ const examples = [
     label: 'Перевірка пошти',
     icon: '@',
     text: 'Перевір мою пошту test@hibp-integration-tests.com на витоки',
+  },
+  {
+    label: 'Перевірка нікнейма',
+    icon: '#',
+    text: 'Перевір нікнейм soxoj і покажи публічні акаунти',
   },
   {
     label: 'SMS-шахрайство',
@@ -100,6 +107,7 @@ function applyResponse(response: ChatResponse): void {
     warnings: response.warnings,
     scan: response.scan_result ?? undefined,
     status: response.status,
+    target: response.target_display ?? undefined,
   })
 }
 
@@ -181,7 +189,7 @@ function statusLabel(status?: RunStatus): string {
 onMounted(() => {
   addMessage({
     role: 'assistant',
-    text: 'Вітаю! Надішліть посилання, домен, адресу пошти або текст підозрілого повідомлення. Я перевірю доступні джерела й поясню результат простими словами.',
+    text: 'Вітаю! Надішліть посилання, домен, адресу пошти, нікнейм або текст підозрілого повідомлення. Я перевірю доступні джерела й поясню результат простими словами.',
   })
 })
 
@@ -195,12 +203,13 @@ onUnmounted(stopProgress)
         <p class="eyebrow">Перевірка кіберзагроз</p>
         <h1>Чим можу допомогти?</h1>
         <p class="muted">
-          Посилання, сайт, домен, пошта у витоках або підозріле повідомлення. Нове сканування —
-          лише після вашої згоди.
+          Посилання, сайт, домен, пошта у витоках, нікнейм або підозріле повідомлення.
+          Нове сканування — лише після вашої згоди.
         </p>
         <div class="hero-tags">
           <span class="hero-tag">URL і домени</span>
           <span class="hero-tag">Витоки пошти</span>
+          <span class="hero-tag">Публічні акаунти</span>
           <span class="hero-tag">Фішинг у повідомленнях</span>
           <span class="hero-tag">Локальний ZAP</span>
         </div>
@@ -241,6 +250,17 @@ onUnmounted(stopProgress)
         <span>Відомі витоки, дати, типи даних і що змінити першим.</span>
         <span class="start-arrow">Перевірити витоки →</span>
       </button>
+      <button
+        class="start-card"
+        type="button"
+        :disabled="loading"
+        @click="send('Перевір нікнейм soxoj і покажи публічні акаунти')"
+      >
+        <span class="start-icon" aria-hidden="true">#</span>
+        <strong>Перевірити нікнейм</strong>
+        <span>Публічні профілі на популярних сайтах і цифровий слід.</span>
+        <span class="start-arrow">Знайти акаунти →</span>
+      </button>
       <RouterLink class="start-card" to="/tips">
         <span class="start-icon" aria-hidden="true">✦</span>
         <strong>Захистити себе</strong>
@@ -256,8 +276,15 @@ onUnmounted(stopProgress)
         class="message"
         :class="message.role"
       >
-        <div class="message-bubble">
-          <p class="message-text">{{ message.text }}</p>
+        <div
+          v-if="
+            message.text ||
+            message.warnings?.length ||
+            (message.status && message.status !== 'completed')
+          "
+          class="message-bubble"
+        >
+          <p v-if="message.text" class="message-text">{{ message.text }}</p>
           <span
             v-if="message.status && message.status !== 'completed'"
             class="run-status"
@@ -265,14 +292,23 @@ onUnmounted(stopProgress)
           >
             {{ statusLabel(message.status) }}
           </span>
-          <div v-if="message.warnings?.length" class="warning-box">
-            <strong>Що було недоступно</strong>
+          <details v-if="message.warnings?.length" class="warning-box warning-details">
+            <summary>Частина джерел недоступна ({{ message.warnings.length }})</summary>
             <ul class="warning-list">
               <li v-for="(warning, index) in message.warnings" :key="index">{{ warning }}</li>
             </ul>
-          </div>
+          </details>
         </div>
-        <BreachCard v-if="message.report?.breach_source" :report="message.report" />
+        <UsernameCard
+          v-if="message.report?.account_source"
+          :report="message.report"
+          :target="message.target"
+        />
+        <BreachCard
+          v-else-if="message.report?.breach_source"
+          :report="message.report"
+          :target="message.target"
+        />
         <ReportCard v-else-if="message.report" :report="message.report" />
         <ScanResultCard v-if="message.scan" :scan="message.scan" />
         <span class="message-time">{{ message.time }}</span>

@@ -1,8 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { Report } from '../api/types'
 import RiskBadge from './RiskBadge.vue'
 
-defineProps<{ report: Report }>()
+const props = defineProps<{ report: Report; title?: string }>()
+
+const heading = computed(() => props.title || 'Результат перевірки')
+const failedSources = computed(() => props.report.sources_failed ?? [])
+const recommendations = computed(() => props.report.recommendations.slice(0, 3))
+const moreRecommendations = computed(() => props.report.recommendations.slice(3))
 
 function printReport(): void {
   window.print()
@@ -10,74 +17,65 @@ function printReport(): void {
 </script>
 
 <template>
-  <article class="report-card" :class="`report-accent-${report.risk_level}`">
+  <article class="report-card report-clean" :class="`report-accent-${props.report.risk_level}`">
     <header class="report-head">
-      <div>
-        <p class="eyebrow">Результат перевірки</p>
-        <h2>Звіт CyberWatch</h2>
-      </div>
-      <RiskBadge :level="report.risk_level" />
+      <h2 class="break-all">{{ heading }}</h2>
+      <RiskBadge :level="props.report.risk_level" />
     </header>
 
-    <p class="report-summary">{{ report.summary }}</p>
+    <p class="report-summary">{{ props.report.summary }}</p>
 
-    <section class="report-section">
-      <h3>Джерела перевірки</h3>
-      <div v-if="report.sources.length || report.sources_failed?.length" class="source-status-list">
-        <span
-          v-for="source in report.sources"
-          :key="`ok-${source}`"
-          class="source-status source-ok"
-        >
-          <span class="source-dot" aria-hidden="true"></span>
-          {{ source }}
-          <small>відповів</small>
-        </span>
-        <span
-          v-for="source in report.sources_failed ?? []"
-          :key="`fail-${source}`"
-          class="source-status source-fail"
-        >
-          <span class="source-dot" aria-hidden="true"></span>
-          {{ source }}
-          <small>недоступний</small>
-        </span>
-      </div>
-      <p v-else class="muted">Джерела не повернули структурованих даних.</p>
-    </section>
+    <div v-if="props.report.sources.length || failedSources.length" class="report-sources">
+      <span v-for="source in props.report.sources" :key="`ok-${source}`" class="source-tag">
+        {{ source }}
+      </span>
+      <span
+        v-for="source in failedSources"
+        :key="`fail-${source}`"
+        class="source-tag source-tag-fail"
+      >
+        {{ source }} · недоступний
+      </span>
+    </div>
 
-    <section class="report-section">
+    <section v-if="props.report.findings.length" class="report-section">
       <h3>Що знайдено</h3>
-      <p v-if="report.findings.length === 0" class="muted">
-        Окремих сигналів ризику не виявлено. Це не гарантує безпеки.
-      </p>
-      <ul v-else class="finding-list">
-        <li v-for="(finding, index) in report.findings" :key="`${finding.signal_id}-${index}`">
+      <ul class="finding-list finding-list-clean">
+        <li v-for="(finding, index) in props.report.findings" :key="`${finding.signal_id}-${index}`">
           <p>{{ finding.text }}</p>
           <blockquote v-if="finding.quote">«{{ finding.quote }}»</blockquote>
-          <span v-if="finding.source" class="source-tag">{{ finding.source }}</span>
         </li>
       </ul>
     </section>
 
-    <section v-if="report.recommendations.length" class="report-section">
+    <p v-else class="report-empty">Окремих сигналів ризику не виявлено.</p>
+
+    <section v-if="recommendations.length" class="report-section">
       <h3>Що робити</h3>
-      <ol class="recommendation-list">
-        <li v-for="(recommendation, index) in report.recommendations" :key="index">
+      <ol class="recommendation-list recommendation-list-clean">
+        <li v-for="(recommendation, index) in recommendations" :key="index">
           {{ recommendation }}
         </li>
       </ol>
+      <details v-if="moreRecommendations.length" class="report-more">
+        <summary>Показати всі поради ({{ props.report.recommendations.length }})</summary>
+        <ol class="recommendation-list recommendation-list-clean">
+          <li v-for="(recommendation, index) in moreRecommendations" :key="index">
+            {{ recommendation }}
+          </li>
+        </ol>
+      </details>
     </section>
 
-    <section class="report-section">
-      <h3>Межі перевірки</h3>
-      <p class="muted">{{ report.limitations }}</p>
-    </section>
+    <details class="report-details">
+      <summary>Межі перевірки</summary>
+      <p class="muted">{{ props.report.limitations }}</p>
+    </details>
 
     <footer class="report-footer">
-      <span class="muted small">Звіт сформовано CyberWatch. Не є гарантією повної безпеки.</span>
-      <button class="secondary-button no-print" type="button" @click="printReport">
-        Зберегти PDF / надрукувати
+      <span class="muted small">Не є гарантією повної безпеки.</span>
+      <button class="report-print no-print" type="button" @click="printReport">
+        Надрукувати
       </button>
     </footer>
   </article>
