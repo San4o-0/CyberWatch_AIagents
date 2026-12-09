@@ -21,6 +21,7 @@ SERVERS = {
     ),
     "hibp": ("mcp_servers.hibp.server", {"hibp_breaches"}),
     "domain": ("mcp_servers.domain.server", {"domain_rdap", "domain_dns", "domain_txt"}),
+    "username": ("mcp_servers.username.server", {"username_search"}),
 }
 
 

@@ -14,6 +14,7 @@ def test_api_routes_registered(client: TestClient) -> None:
         "/chat",
         "/actions/{action_id}/confirm",
         "/actions/{action_id}/cancel",
+        "/username/check",
         "/checks",
         "/checks/{check_id}",
         "/audit",
@@ -31,6 +32,11 @@ def test_email_intent_uses_only_hibp() -> None:
 
 def test_url_intent_never_uses_hibp() -> None:
     assert "hibp_breaches" not in INTENT_TOOLS[Intent.URL]
+
+
+def test_username_intent_uses_only_maigret_tool() -> None:
+    assert INTENT_TOOLS[Intent.USERNAME] == ("username_search",)
+    assert TOOLS["username_search"].server == "username"
 
 
 def test_side_effect_tools_are_marked() -> None:
