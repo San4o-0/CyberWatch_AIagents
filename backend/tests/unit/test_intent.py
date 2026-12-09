@@ -1,6 +1,6 @@
 import pytest
 
-from app.agent.intent import detect_intent, extract_email, extract_first_link
+from app.agent.intent import detect_intent, extract_email, extract_first_link, extract_username
 from app.enums import Intent
 
 
@@ -13,12 +13,30 @@ from app.enums import Intent
         ("Перевір домен example.com", Intent.DOMAIN),
         ("Перевір мою пошту test@hibp-integration-tests.com на витоки", Intent.EMAIL),
         ("Перевір мою пошту на витоки", Intent.EMAIL),
+        ("Перевір нікнейм soxoj", Intent.USERNAME),
+        ("Мій username: test_user, чи є публічні акаунти?", Intent.USERNAME),
+        ("Знайди акаунти за ніком @soxoj", Intent.USERNAME),
         (
             "Терміново! Ваш рахунок буде заблоковано. Перейдіть за посиланням https://bad.example",
             Intent.MESSAGE,
         ),
         ("Я ввів пароль на підозрілому сайті, що робити?", Intent.ADVICE),
         ("Покажи мої попередні перевірки", Intent.HISTORY),
+        ("Привіт", Intent.SMALL_TALK),
+        ("Що ти вмієш?", Intent.SMALL_TALK),
+        ("Дякую", Intent.SMALL_TALK),
+        ("Ок", Intent.SMALL_TALK),
+        ("Привіт, що таке фішинг?", Intent.ADVICE),
+        ("Мені прийшло дивне смс", Intent.ADVICE),
+        (
+            "У мене вчора хотіли вкрасти гроші на підозрілому сайті, "
+            "виглядав як офіційний. Як мені оберегтися від такого",
+            Intent.ADVICE,
+        ),
+        ("Як мені захиститися від фішингу?", Intent.ADVICE),
+        ("Як не стати жертвою шахраїв?", Intent.ADVICE),
+        ("Привіт, перевір https://example.com", Intent.URL),
+        ("Як мені захиститися від https://bad.example?", Intent.URL),
         ("Напиши вірш про кота", None),
     ],
 )
@@ -36,3 +54,9 @@ def test_extract_first_link() -> None:
         extract_first_link("Перевір https://example.com і https://example.org")
         == "https://example.com"
     )
+
+
+def test_extract_username() -> None:
+    assert extract_username("Перевір нікнейм soxoj") == "soxoj"
+    assert extract_username("username: @test_user") == "test_user"
+    assert extract_username("без нікнейма") is None

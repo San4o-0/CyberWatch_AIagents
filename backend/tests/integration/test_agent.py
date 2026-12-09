@@ -274,3 +274,19 @@ async def test_advice_and_refusal(db_session: AsyncSession) -> None:
 
     off_topic = await AgentRunner(hub=hub).run(db_session, user.id, "Напиши вірш про кота")
     assert off_topic.status is RunStatus.REFUSED
+
+
+async def test_small_talk_is_answered_without_external_calls(db_session: AsyncSession) -> None:
+    user = await make_user(db_session, "smalltalk@example.com")
+    hub = FakeHub({})
+
+    greeting = await AgentRunner(hub=hub).run(db_session, user.id, "Привіт! Що ти вмієш?")
+    assert greeting.status is RunStatus.COMPLETED
+    assert "CyberWatch" in greeting.reply
+    assert "посилання" in greeting.reply.lower()
+    assert hub.calls == []
+
+    thanks = await AgentRunner(hub=hub).run(db_session, user.id, "Дякую")
+    assert thanks.status is RunStatus.COMPLETED
+    assert "будь ласка" in thanks.reply.lower()
+    assert hub.calls == []

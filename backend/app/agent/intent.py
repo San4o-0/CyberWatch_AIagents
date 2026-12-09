@@ -7,6 +7,21 @@ from app.analysis.message_cues import detect_cues
 from app.enums import Intent
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_USERNAME_TOKEN = r"[A-Za-z0-9][A-Za-z0-9._-]{1,63}"
+_UA_NICK = r"нік(?:нейм\w*|ом|а|у)?\b"
+_USERNAME_HINT_RE = re.compile(
+    r"(" + _UA_NICK + r"|username|user\s*name|юзернейм\w*|логін\w*|login|handle|"
+    r"акаунт\w*|профіл\w*)",
+    re.IGNORECASE,
+)
+_USERNAME_PATTERNS = (
+    re.compile(
+        r"(?:" + _UA_NICK + r"|username|user\s*name|юзернейм\w*|логін\w*|login|handle)"
+        r"\s*[:=]?\s*@?(" + _USERNAME_TOKEN + r")",
+        re.IGNORECASE,
+    ),
+    re.compile(r"(?<![A-Za-z0-9._%+\-])@(" + _USERNAME_TOKEN + r")"),
+)
 _HISTORY_RE = re.compile(
     r"(історі\w*|попередн\w*|мої\s+перевірк\w*|покажи\s+перевірк\w*|що\s+я\s+перевіряв)",
     re.IGNORECASE,
@@ -14,6 +29,24 @@ _HISTORY_RE = re.compile(
 _ADVICE_RE = re.compile(
     r"(що\s+робити|порад\w*|ввів\s+пароль|ввела\s+пароль|ввів\s+дані|зламал\w*|"
     r"вкрал\w*|втратив\s+доступ|втратила\s+доступ|двофактор\w*|2fa|зловмисник\w*)",
+    re.IGNORECASE,
+)
+_ADVICE_QUESTION_RE = re.compile(
+    r"(як\s+(мені\s+)?(оберегтися|захиститися|вберегтися|убезпечитися|"
+    r"захистити|вберегти|убезпечити|уникнути|розпізнати)|"
+    r"як\s+не\s+(потрапити|стати\s+жертвою)|"
+    r"що\s+робити,?\s+щоб|"
+    r"як\s+захистити\s+себе)",
+    re.IGNORECASE,
+)
+_SMALL_TALK_RE = re.compile(
+    r"(привіт|вітаю|добрий\s+(день|вечір)|доброго\s+дня|хай\b|"
+    r"\bhello\b|\bhi\b|\bhey\b|"
+    r"що\s+ти\s+(вмієш|можеш)|що\s+вмієш|твої\s+можливості|"
+    r"хто\s+ти|як\s+ти\s+працюєш|допоможи|"
+    r"дякую|спасибі|\bthanks\b|\bthank\s+you\b|"
+    r"\bок\b|\bok\b|добре|зрозуміло|ага|ясно|\bтак\b|\bні\b|"
+    r"до\s+побачення|бувай|\bbye\b)",
     re.IGNORECASE,
 )
 _EMAIL_INTENT_RE = re.compile(r"(пошт\w*|витік\w*|pwned|have\s+i\s+been)", re.IGNORECASE)
@@ -26,7 +59,9 @@ _DOMAIN_HINT_RE = re.compile(r"(домен\w*|сайт\w*|довіряти|пе�
 _CYBER_RE = re.compile(
     r"(безпе\w*|посилан\w*|сайт\w*|домен\w*|пошт\w*|витік\w*|парол\w*|шахра\w*|"
     r"фішинг\w*|вірус\w*|злам\w*|акаунт\w*|банк\w*|картк\w*|грош\w*|переказ\w*|"
-    r"двофактор\w*|https?|url|кібер\w*|cyber\w*|smishing|phishing)",
+    r"двофактор\w*|https?|url|нікнейм\w*|username|юзернейм\w*|логін\w*|"
+    r"смс|sms|повідомлен\w*|лист\w*|дзвін\w*|телефон\w*|"
+    r"кібер\w*|cyber\w*|smishing|phishing)",
     re.IGNORECASE,
 )
 
@@ -34,6 +69,17 @@ _CYBER_RE = re.compile(
 def extract_email(message: str) -> str | None:
     match = _EMAIL_RE.search(message)
     return match.group(0) if match else None
+
+
+def extract_username(message: str) -> str | None:
+    for pattern in _USERNAME_PATTERNS:
+        match = pattern.search(message)
+        if not match:
+            continue
+        value = match.group(1).strip().strip("._-")
+        if 2 <= len(value) <= 64:
+            return value
+    return None
 
 
 def extract_first_link(message: str) -> str | None:
@@ -51,6 +97,21 @@ def detect_intent(message: str) -> Intent | None:
     email = extract_email(text)
     if email and _EMAIL_INTENT_RE.search(text):
         return Intent.EMAIL
+
+    username = extract_username(text)
+    if username and _USERNAME_HINT_RE.search(text):
+        return Intent.USERNAME
+
+    if (
+        _SMALL_TALK_RE.search(text)
+        and not extract_links(text)
+        and not email
+        and not _CYBER_RE.search(text)
+    ):
+        return Intent.SMALL_TALK
+
+    if _ADVICE_QUESTION_RE.search(text) and not extract_links(text) and not email:
+        return Intent.ADVICE
 
     if _ADVICE_RE.search(text) and not re.search(
         r"(перевір\w*\s+(посилання|url|сайт)|чи\s+безпечн\w*)", text, re.IGNORECASE

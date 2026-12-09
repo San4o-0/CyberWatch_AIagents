@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -22,12 +23,13 @@ from app.agent.collection import (
     collect_email,
     collect_message,
     collect_url,
+    collect_username,
     finish_status,
     merge_model_extras,
     persist_consents,
 )
 from app.agent.explanation import template_report, validate_explanation
-from app.agent.intent import detect_intent, extract_email, extract_first_link
+from app.agent.intent import detect_intent, extract_email, extract_first_link, extract_username
 from app.agent.limits import RunLimits
 from app.agent.model import (
     SYSTEM_PROMPT,
@@ -53,6 +55,8 @@ from app.observability import metrics
 from app.observability.logging import trace_id_var
 from app.schemas.chat import ChatResponse, PendingActionOut, Report
 from app.services.rate_limit import check_user_quota
+from mcp_servers.common.errors import ToolError
+from mcp_servers.common.validation import normalize_username
 
 logger = logging.getLogger("cyberwatch.agent")
 
@@ -79,12 +83,6 @@ PROFANITY_REPLY = (
     "Давайте спілкуватися без лайки. Я допомагаю з кібербезпекою: перевіряю посилання, "
     "сайти, пошту й підозрілі повідомлення та підказую, що робити після шахрайства."
 )
-
-EXPLANATION_WARNINGS = {
-    "rejected": "Пояснення ШІ не пройшло перевірку, тому показано шаблонний звіт.",
-    "unavailable": "Модель ШІ недоступна, тому показано шаблонний звіт.",
-    "skipped_budget": "Вичерпано ліміт часу або вартості, тому показано шаблонний звіт.",
-}
 
 
 def _trace_id() -> str:
@@ -127,6 +125,34 @@ def _tool_message(call_id: str, result: Any, ok: bool, error: str | None) -> dic
         "tool_call_id": call_id,
         "content": json.dumps(payload, ensure_ascii=False, default=str),
     }
+
+
+def _small_talk_reply(message: str) -> str:
+    lowered = message.lower()
+    if any(marker in lowered for marker in ("дякую", "спасибі", "thanks", "thank you")):
+        return (
+            "Будь ласка! Якщо треба щось перевірити — надішліть посилання, домен, "
+            "пошту, нікнейм або текст підозрілого повідомлення."
+        )
+    if any(marker in lowered for marker in ("до побачення", "бувай", "bye")):
+        return (
+            "До побачення! Будьте обережні: не переходьте за незнайомими посиланнями "
+            "й не вводьте паролі на підозрілих сайтах."
+        )
+    if re.search(r"\b(ок|ok|добре|зрозуміло|ага|ясно|так|ні)\b", lowered):
+        return (
+            "Добре! Надішліть посилання, домен, пошту, нікнейм або текст підозрілого "
+            "повідомлення — я перевірю й поясню результат."
+        )
+    return (
+        "Вітаю! Я CyberWatch — помічник з кібербезпеки. Можу:\n"
+        "• перевірити посилання або домен;\n"
+        "• перевірити пошту у відомих витоках;\n"
+        "• знайти публічні акаунти за нікнеймом;\n"
+        "• проаналізувати підозріле повідомлення;\n"
+        "• підказати, що робити після фішингу чи зламу.\n"
+        "Надішліть посилання, домен, пошту, нікнейм або текст повідомлення."
+    )
 
 
 def _advice_template(message: str) -> str:
@@ -308,7 +334,9 @@ class AgentRunner:
         message: str,
         intent: Intent | None,
     ) -> ChatResponse:
-        has_target = bool(extract_first_link(message) or extract_email(message))
+        has_target = bool(
+            extract_first_link(message) or extract_email(message) or extract_username(message)
+        )
         if not has_target and is_repeat_request(message):
             return self._filtered(run, conversation, "repeat", REPEAT_REPLY)
         if intent is None:
@@ -318,8 +346,17 @@ class AgentRunner:
                 run,
                 conversation,
                 RunStatus.REFUSED,
-                "Я допомагаю лише з темами кібербезпеки: посилання, сайти, домени, пошта, "
-                "підозрілі повідомлення, паролі та двофакторна автентифікація.",
+                "Я допомагаю лише з темами кібербезпеки. Надішліть посилання, домен, "
+                "пошту, нікнейм або текст підозрілого повідомлення — чи запитайте, "
+                "що робити після фішингу або зламу.",
+            )
+
+        if intent is Intent.SMALL_TALK:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.COMPLETED,
+                _small_talk_reply(message),
             )
 
         if intent is Intent.HISTORY:
@@ -372,6 +409,25 @@ class AgentRunner:
                 )
             try:
                 collected = await collect_email(email, caller)
+            except InvalidTargetError as exc:
+                return self._refused(run, conversation, str(exc))
+            return await self._finish_collection(
+                session, run, conversation, user_id, collected, caller
+            )
+
+        if intent is Intent.USERNAME:
+            username = extract_username(message)
+            if username is None:
+                return self._response(
+                    run,
+                    conversation,
+                    RunStatus.COMPLETED,
+                    "Напишіть, будь ласка, нікнейм, який треба перевірити, "
+                    "наприклад: «Перевір нікнейм soxoj».",
+                )
+            try:
+                await self._model_tools(intent, message, history, run, caller, target=username)
+                collected = await collect_username(username, caller)
             except InvalidTargetError as exc:
                 return self._refused(run, conversation, str(exc))
             return await self._finish_collection(
@@ -432,6 +488,11 @@ class AgentRunner:
             target_hint = (
                 "Перевір кожне посилання з повідомлення (до 5) через доступні інструменти. "
                 f"Посилання: {', '.join(links) if links else 'немає'}."
+            )
+        elif intent is Intent.USERNAME:
+            target_hint = (
+                f"Перевір публічні акаунти для нікнейма {target} через username_search. "
+                "Не роби висновків про особу та не додавай даних, яких немає у відповіді."
             )
         else:
             target_hint = f"Ціль перевірки: {target}."
@@ -536,7 +597,9 @@ class AgentRunner:
                 return {"domain": normalized.registrable_domain or normalized.host}
             if tool == "urlscan_result":
                 return {"uuid": str(uuid.UUID(str(args.get("uuid") or "")))}
-        except (InvalidTargetError, RefusedError, ValueError):
+            if tool == "username_search":
+                return {"username": normalize_username(str(args.get("username") or ""))}
+        except (InvalidTargetError, RefusedError, ToolError, ValueError):
             return None
         return None
 
@@ -572,8 +635,6 @@ class AgentRunner:
             session_id=str(conversation.id),
         )
         warnings = [*collected.warnings]
-        if explanation in EXPLANATION_WARNINGS:
-            warnings.append(EXPLANATION_WARNINGS[explanation])
 
         pending: list[PendingActionOut] = []
         if self._persist:
@@ -630,8 +691,10 @@ class AgentRunner:
             )
         elif status is RunStatus.PARTIAL:
             reply = "Звіт готовий, але частина джерел була недоступна."
+        elif status is RunStatus.BUDGET_EXCEEDED:
+            reply = "Звіт готовий, але ліміт перевірок вичерпано."
         else:
-            reply = "Звіт готовий. Перегляньте рівень ризику, знайдені ознаки та поради."
+            reply = ""
 
         run.steps = [
             *(run.steps or []),
@@ -659,6 +722,7 @@ class AgentRunner:
             report=report,
             pending_actions=pending,
             warnings=warnings,
+            target_display=collected.target_display,
         )
 
     async def _build_report(
@@ -702,6 +766,10 @@ class AgentRunner:
         if report is None:
             logger.warning("Model explanation rejected, using template report")
             return template, "rejected"
+        if collected.kind is CheckKind.USERNAME and report.account_source is None:
+            report.account_source = "Maigret"
+            if report.account_count is None:
+                report.account_count = 0
         return report, "model"
 
     async def _history_response(
@@ -765,6 +833,7 @@ class AgentRunner:
         report: Report | None = None,
         pending_actions: list[PendingActionOut] | None = None,
         warnings: list[str] | None = None,
+        target_display: str | None = None,
     ) -> ChatResponse:
         return ChatResponse(
             run_id=run.id,
@@ -775,6 +844,7 @@ class AgentRunner:
             pending_actions=pending_actions or [],
             trace_id=run.trace_id,
             warnings=warnings or [],
+            target_display=target_display,
         )
 
     async def _call_model(
@@ -857,6 +927,8 @@ def _kind_for_intent(intent: Intent) -> CheckKind:
         Intent.DOMAIN: CheckKind.DOMAIN,
         Intent.EMAIL: CheckKind.EMAIL,
         Intent.MESSAGE: CheckKind.MESSAGE,
+        Intent.USERNAME: CheckKind.USERNAME,
+        Intent.SMALL_TALK: CheckKind.MESSAGE,
     }.get(intent, CheckKind.MESSAGE)
 
 
