@@ -5,8 +5,9 @@ import { api, errorMessage } from '../api/client'
 import type { LabReport, Report, RunStatus } from '../api/types'
 import BreachCard from '../components/BreachCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
+import UsernameCard from '../components/UsernameCard.vue'
 
-type Tab = 'vuln' | 'email'
+type Tab = 'vuln' | 'email' | 'username'
 
 const activeTab = ref<Tab>('vuln')
 
@@ -32,6 +33,15 @@ const emailTarget = ref('')
 const emailStatus = ref<RunStatus | ''>('')
 const lastEmailAt = ref('')
 
+const username = ref('')
+const usernameLoading = ref(false)
+const usernameError = ref('')
+const usernameWarnings = ref<string[]>([])
+const usernameReport = ref<Report | null>(null)
+const usernameTarget = ref('')
+const usernameStatus = ref<RunStatus | ''>('')
+const lastUsernameAt = ref('')
+
 const statusText = computed(() => {
   if (loading.value) return 'ZAP виконує spider та active scan. Це може зайняти до 90 секунд.'
   if (status.value === 'partial') return 'Скан завершився частково: частина перевірок не встигла.'
@@ -44,6 +54,13 @@ const emailStatusText = computed(() => {
   if (emailLoading.value) return 'Перевіряю пошту у базі відомих витоків…'
   if (emailStatus.value === 'partial') return 'Частина джерел недоступна; результат може бути неповним.'
   if (emailStatus.value === 'completed') return 'Перевірку завершено. Результат збережено в історії.'
+  return ''
+})
+
+const usernameStatusText = computed(() => {
+  if (usernameLoading.value) return 'Maigret перевіряє публічні сайти. Це може зайняти до 15 секунд.'
+  if (usernameStatus.value === 'partial') return 'Частина сайтів не відповіла; результат може бути неповним.'
+  if (usernameStatus.value === 'completed') return 'Перевірку завершено. Результат збережено в історії.'
   return ''
 })
 
@@ -84,6 +101,28 @@ async function runScan(): Promise<void> {
     error.value = errorMessage(caught)
   } finally {
     loading.value = false
+  }
+}
+
+async function runUsernameCheck(): Promise<void> {
+  const value = username.value.trim().replace(/^@/, '')
+  if (!value || usernameLoading.value) return
+  usernameLoading.value = true
+  usernameError.value = ''
+  usernameWarnings.value = []
+  usernameReport.value = null
+  usernameStatus.value = ''
+  try {
+    const response = await api.checkUsername(value)
+    usernameReport.value = response.report
+    usernameTarget.value = response.target_display
+    usernameWarnings.value = response.warnings
+    usernameStatus.value = response.status
+    lastUsernameAt.value = new Date().toISOString()
+  } catch (caught) {
+    usernameError.value = errorMessage(caught)
+  } finally {
+    usernameLoading.value = false
   }
 }
 
@@ -133,8 +172,9 @@ onMounted(loadStatus)
         <p class="eyebrow">Вразливості та витоки даних</p>
         <h1>Сканер</h1>
         <p class="muted">
-          Одна сторінка для активного ZAP-скану сайту та перевірки пошти у відомих
-          витоках. Результати зберігаються в історії.
+          Одна сторінка для активного ZAP-скану сайту, перевірки пошти у відомих
+          витоках і пошуку публічних акаунтів за нікнеймом. Результати зберігаються
+          в історії.
         </p>
       </div>
       <span class="soft-badge">Перевірка безпеки</span>
@@ -156,6 +196,14 @@ onMounted(loadStatus)
         @click="activeTab = 'email'"
       >
         Витоки пошти
+      </button>
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'username' }"
+        type="button"
+        @click="activeTab = 'username'"
+      >
+        Нікнейм
       </button>
     </div>
 
@@ -274,7 +322,7 @@ onMounted(loadStatus)
       </template>
     </template>
 
-    <template v-else>
+    <template v-else-if="activeTab === 'email'">
       <div class="lab-warning">
         Перевірка йде через HIBP або безкоштовний XposedOrNot. Повна адреса не
         зберігається: у звіті й історії показується маска. Увімкніть перевірку лише
@@ -325,6 +373,65 @@ onMounted(loadStatus)
         <p class="muted">
           Сканер покаже сервіси, дати витоків і типи даних, які там були. Якщо витоків
           не знайдено — це не гарантує повної безпеки.
+        </p>
+      </div>
+    </template>
+
+    <template v-else>
+      <div class="lab-warning">
+        Maigret надсилає нікнейм на багато публічних сайтів. Використовуйте перевірку
+        лише для власного нікнейма або з дозволу людини. Знайдений профіль не доводить,
+        що він належить конкретній особі.
+      </div>
+
+      <form class="audit-form lab-form" @submit.prevent="runUsernameCheck">
+        <label class="sr-only" for="username-check">Нікнейм</label>
+        <input
+          id="username-check"
+          v-model="username"
+          type="text"
+          autocomplete="username"
+          :disabled="usernameLoading"
+          placeholder="soxoj або @soxoj"
+        />
+        <button
+          class="primary-button"
+          type="submit"
+          :disabled="usernameLoading || !username.trim()"
+        >
+          {{ usernameLoading ? 'Шукаю акаунти…' : 'Перевірити нікнейм' }}
+        </button>
+      </form>
+
+      <div v-if="lastUsernameAt" class="lab-last-scan">
+        <span class="muted small">Остання перевірка: {{ formatDate(lastUsernameAt) }}</span>
+        <span class="source-tag">збережено в історії</span>
+      </div>
+
+      <p
+        v-if="usernameStatusText"
+        class="status-banner"
+        :class="usernameStatus === 'completed' ? 'status-ok' : 'status-warn'"
+      >
+        {{ usernameStatusText }}
+      </p>
+
+      <div v-if="usernameWarnings.length" class="warning-box">
+        <strong>Що було недоступно</strong>
+        <ul class="warning-list">
+          <li v-for="(warning, index) in usernameWarnings" :key="index">{{ warning }}</li>
+        </ul>
+      </div>
+
+      <p v-if="usernameError" class="error" role="alert">{{ usernameError }}</p>
+
+      <UsernameCard v-if="usernameReport" :report="usernameReport" :target="usernameTarget" />
+
+      <div v-else-if="!usernameLoading" class="empty-state compact-empty">
+        <h2>Введіть нікнейм</h2>
+        <p class="muted">
+          Сканер покаже публічні профілі на популярних сайтах. Це допомагає оцінити
+          цифровий слід, але не є доказом належності акаунтів.
         </p>
       </div>
     </template>

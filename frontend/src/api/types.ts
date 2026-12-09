@@ -31,6 +31,13 @@ export interface BreachItem {
   is_spam_list: boolean | null
 }
 
+export interface UsernameAccount {
+  site: string
+  url: string | null
+  tags: string[]
+  rank: number | null
+}
+
 export interface Report {
   risk_level: RiskLevel
   summary: string
@@ -42,6 +49,9 @@ export interface Report {
   breaches: BreachItem[]
   breach_count: number | null
   breach_source: string | null
+  accounts?: UsernameAccount[]
+  account_count?: number | null
+  account_source?: string | null
 }
 
 export interface PendingAction {
@@ -81,6 +91,7 @@ export interface ChatResponse {
   trace_id: string
   warnings: string[]
   scan_result: ScanResult | null
+  target_display?: string | null
 }
 
 export interface EmailBreachResponse {
@@ -92,9 +103,18 @@ export interface EmailBreachResponse {
   trace_id: string
 }
 
+export interface UsernameCheckResponse {
+  check_id: string
+  status: RunStatus
+  target_display: string
+  report: Report
+  warnings: string[]
+  trace_id: string
+}
+
 export interface CheckSummary {
   id: string
-  kind: 'url' | 'domain' | 'email' | 'message'
+  kind: 'url' | 'domain' | 'email' | 'message' | 'username'
   target_display: string
   risk_level: RiskLevel
   sources: string[]

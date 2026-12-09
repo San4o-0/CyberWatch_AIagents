@@ -16,6 +16,7 @@ import BreachCard from '../components/BreachCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
+import UsernameCard from '../components/UsernameCard.vue'
 
 type Tab = 'checks' | 'audits' | 'lab'
 
@@ -37,6 +38,7 @@ const kindLabels: Record<CheckSummary['kind'], string> = {
   domain: 'Домен',
   email: 'Пошта',
   message: 'Повідомлення',
+  username: 'Нікнейм',
 }
 
 const counts = computed(() => ({
@@ -322,12 +324,21 @@ onUnmounted(() => {
         <template v-else-if="selectedCheck">
           <p class="eyebrow">{{ kindLabels[selectedCheck.kind] }} · {{ formatDate(selectedCheck.created_at) }}</p>
           <h2 class="break-all">{{ selectedCheck.target_display }}</h2>
-          <BreachCard
-            v-if="selectedCheck.kind === 'email'"
+          <UsernameCard
+            v-if="selectedCheck.kind === 'username'"
             :report="selectedCheck.report"
             :target="selectedCheck.target_display"
           />
-          <ReportCard v-else :report="selectedCheck.report" />
+          <BreachCard
+            v-else-if="selectedCheck.kind === 'email'"
+            :report="selectedCheck.report"
+            :target="selectedCheck.target_display"
+          />
+          <ReportCard
+            v-else
+            :report="selectedCheck.report"
+            :title="selectedCheck.kind === 'message' ? undefined : selectedCheck.target_display"
+          />
         </template>
         <template v-else-if="selectedAudit">
           <p class="eyebrow">Аудит · {{ formatDate(selectedAudit.created_at) }}</p>

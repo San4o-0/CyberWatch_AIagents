@@ -13,6 +13,7 @@ import type {
   OAuthProviderInfo,
   TokenResponse,
   User,
+  UsernameCheckResponse,
 } from './types'
 
 const BASE = '/api'
@@ -105,6 +106,11 @@ export const api = {
     request<EmailBreachResponse>('/breach/email', {
       method: 'POST',
       body: JSON.stringify({ email }),
+    }),
+  checkUsername: (username: string) =>
+    request<UsernameCheckResponse>('/username/check', {
+      method: 'POST',
+      body: JSON.stringify({ username }),
     }),
   audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {
