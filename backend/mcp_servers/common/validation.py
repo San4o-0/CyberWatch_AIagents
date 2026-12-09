@@ -10,7 +10,9 @@ from mcp_servers.common.errors import ToolError, ToolErrorCode
 
 MAX_URL_LENGTH = 4096
 MAX_DOMAIN_LENGTH = 253
+MAX_USERNAME_LENGTH = 64
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 _PRIVATE_HOSTS = frozenset({"localhost", "localhost.localdomain"})
 
 
@@ -102,3 +104,16 @@ def normalize_email(value: str) -> str:
     if len(result.normalized) > 320:
         raise _fail("Адреса пошти задовга")
     return result.normalized
+
+
+def normalize_username(value: str) -> str:
+    username = value.strip().lstrip("@")
+    if not username or len(username) > MAX_USERNAME_LENGTH:
+        raise _fail("Некоректний нікнейм")
+    if not _USERNAME_RE.match(username):
+        raise _fail(
+            "Нікнейм може містити лише латинські літери, цифри, крапку, дефіс і підкреслення"
+        )
+    if username.endswith((".", "-", "_")):
+        raise _fail("Некоректний нікнейм")
+    return username

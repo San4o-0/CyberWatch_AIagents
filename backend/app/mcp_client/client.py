@@ -21,6 +21,7 @@ SERVER_MODULES: dict[str, str] = {
     "urlscan": "mcp_servers.urlscan.server",
     "hibp": "mcp_servers.hibp.server",
     "domain": "mcp_servers.domain.server",
+    "username": "mcp_servers.username.server",
 }
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
