@@ -6,6 +6,7 @@ import type {
   CheckDetail,
   CheckSummary,
   EmailBreachResponse,
+  FileCheckResponse,
   LabDetail,
   LabResponse,
   LabStatus,
@@ -106,6 +107,11 @@ export const api = {
     request<EmailBreachResponse>('/breach/email', {
       method: 'POST',
       body: JSON.stringify({ email }),
+    }),
+  checkFile: (payload: { sha256: string; file_name: string; size: number; magic: string }) =>
+    request<FileCheckResponse>('/files/check', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {

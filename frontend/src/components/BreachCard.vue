@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { BreachItem, Report } from '../api/types'
 import RiskBadge from './RiskBadge.vue'
 
 const props = defineProps<{ report: Report; target?: string }>()
+
+const domainFindings = computed(() =>
+  props.report.findings.filter((finding) => finding.signal_id !== 'email_breaches'),
+)
 
 function formatCount(value: number | null | undefined): string {
   if (typeof value !== 'number') return '—'
@@ -40,6 +46,15 @@ function printReport(): void {
       </span>
       <span class="source-tag">{{ props.report.breach_source || 'перевірка витоків' }}</span>
     </div>
+
+    <section v-if="domainFindings.length" class="report-section">
+      <h3>Адреса пошти</h3>
+      <ul class="finding-list">
+        <li v-for="(finding, index) in domainFindings" :key="`${finding.signal_id}-${index}`">
+          {{ finding.text }}
+        </li>
+      </ul>
+    </section>
 
     <section class="report-section">
       <h3>Відомі витоки</h3>

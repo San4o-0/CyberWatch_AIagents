@@ -94,7 +94,7 @@ export interface EmailBreachResponse {
 
 export interface CheckSummary {
   id: string
-  kind: 'url' | 'domain' | 'email' | 'message'
+  kind: 'url' | 'domain' | 'email' | 'message' | 'file'
   target_display: string
   risk_level: RiskLevel
   sources: string[]
@@ -217,4 +217,14 @@ export interface TokenResponse {
   token_type: string
   expires_in: number
   user: User
+}
+
+export interface FileCheckResponse {
+  check_id: string
+  status: RunStatus
+  target_display: string
+  sha256: string
+  report: Report
+  warnings: string[]
+  trace_id: string
 }
