@@ -40,7 +40,11 @@ def signal_fact(signal: RiskSignal) -> str:
         brand = value.get("brand") or "відомий бренд"
         domain = value.get("brand_domain") or ""
         reason = value.get("reason")
-        suffix = " (схожість або гомогліфи)" if reason in {"distance", "homoglyph"} else ""
+        suffix = {
+            "distance": " (схожість або гомогліфи)",
+            "homoglyph": " (схожість або гомогліфи)",
+            "brand_keyword": " (назва бренду з додатковими словами в адресі)",
+        }.get(str(reason), "")
         return f"Домен схожий на {brand} ({domain}), але йому не належить{suffix}."
     if signal.signal_id == "urlscan_redirect":
         return "Сканування URLScan показало перенаправлення на інший домен."
