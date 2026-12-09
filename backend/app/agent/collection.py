@@ -13,6 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.consent import propose_action
 from app.agent.registry import TOOLS
 from app.agent.signals import (
+    dns_exists,
+    dns_signals,
+    domain_shape_signals,
+    email_domain_signals,
     hibp_signals,
     lookalike_signals,
     message_signals,
@@ -210,7 +214,7 @@ class ToolCaller:
         return result
 
 
-def _record_source(
+def record_source(
     result: ToolResult,
     *,
     label: str,
@@ -258,7 +262,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     )
 
     url_report = await caller.call("vt_url_report", {"url": normalized.url})
-    url_data = _record_source(
+    url_data = record_source(
         url_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -269,7 +273,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_url_report"] = url_data
 
     scan_search = await caller.call("urlscan_search", {"query": domain})
-    scan_data = _record_source(
+    scan_data = record_source(
         scan_search,
         label="URLScan",
         answered=collected.sources_answered,
@@ -280,7 +284,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["urlscan_search"] = scan_data
 
     domain_report = await caller.call("vt_domain_report", {"domain": domain})
-    domain_data = _record_source(
+    domain_data = record_source(
         domain_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -291,7 +295,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_domain_report"] = domain_data
 
     rdap = await caller.call("domain_rdap", {"domain": domain})
-    rdap_data = _record_source(
+    rdap_data = record_source(
         rdap,
         label="RDAP",
         answered=collected.sources_answered,
@@ -302,16 +306,19 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
     collected.evidence["domain_rdap"] = rdap_data
 
     dns = await caller.call("domain_dns", {"domain": domain})
-    dns_data = _record_source(
+    dns_data = record_source(
         dns,
         label="DNS",
         answered=collected.sources_answered,
         failed=collected.sources_failed,
         warnings=collected.warnings,
+        definitive_negative=dns.ok and dns_exists(dns.data or {}) is False,
     )
     collected.evidence["domain_dns"] = dns_data
+    collected.signals.extend(dns_signals(dns_data))
 
     collected.signals.extend(lookalike_signals(normalized.host))
+    collected.signals.extend(domain_shape_signals(normalized.host))
 
     if url_data.get("found") is not True:
         collected.consents.append(
@@ -345,7 +352,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     )
 
     domain_report = await caller.call("vt_domain_report", {"domain": registrable})
-    domain_data = _record_source(
+    domain_data = record_source(
         domain_report,
         label="VirusTotal",
         answered=collected.sources_answered,
@@ -356,7 +363,7 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     collected.evidence["vt_domain_report"] = domain_data
 
     rdap = await caller.call("domain_rdap", {"domain": registrable})
-    rdap_data = _record_source(
+    rdap_data = record_source(
         rdap,
         label="RDAP",
         answered=collected.sources_answered,
@@ -367,16 +374,19 @@ async def collect_domain(domain: str, caller: ToolCaller) -> Collected:
     collected.evidence["domain_rdap"] = rdap_data
 
     dns = await caller.call("domain_dns", {"domain": registrable})
-    dns_data = _record_source(
+    dns_data = record_source(
         dns,
         label="DNS",
         answered=collected.sources_answered,
         failed=collected.sources_failed,
         warnings=collected.warnings,
+        definitive_negative=dns.ok and dns_exists(dns.data or {}) is False,
     )
     collected.evidence["domain_dns"] = dns_data
+    collected.signals.extend(dns_signals(dns_data))
 
     collected.signals.extend(lookalike_signals(host))
+    collected.signals.extend(domain_shape_signals(host))
     finish_status(collected)
     return collected
 
@@ -405,7 +415,7 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     source_label = "HIBP"
     if isinstance(result.data, dict) and result.data.get("source"):
         source_label = str(result.data["source"])
-    data = _record_source(
+    data = record_source(
         result,
         label=source_label,
         answered=collected.sources_answered,
@@ -415,6 +425,13 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     )
     collected.signals.extend(hibp_signals(data))
     collected.evidence["hibp_breaches"] = data
+
+    domain = normalized.rsplit("@", 1)[1].lower()
+    dns = await caller.call("domain_dns", {"domain": domain})
+    dns_data = dns.data if dns.ok and isinstance(dns.data, dict) else None
+    if dns_data is not None and dns_exists(dns_data) is not None:
+        collected.sources_answered.append("DNS")
+    collected.signals.extend(email_domain_signals(domain, dns_data))
     finish_status(collected)
     return collected
 
@@ -447,7 +464,7 @@ async def collect_username(username: str, caller: ToolCaller) -> Collected:
             "(блокування, CAPTCHA або тайм-аут)"
         )
     else:
-        data = _record_source(
+        data = record_source(
             result,
             label="Maigret",
             answered=collected.sources_answered,
@@ -482,6 +499,7 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
             continue
         targets.append((index, normalized))
         collected.signals.extend(lookalike_signals(normalized.host))
+        collected.signals.extend(domain_shape_signals(normalized.host))
 
     limit = caller.max_calls or settings.agent_max_tool_calls
 
@@ -493,7 +511,7 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
         return False
 
     async def record(tool: str, args: dict[str, Any], label: str, key: str) -> dict[str, Any]:
-        data = _record_source(
+        data = record_source(
             await caller.call(tool, args),
             label=label,
             answered=collected.sources_answered,
@@ -558,6 +576,10 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
 
 
 def finish_status(collected: Collected) -> None:
+    if any(signal.signal_id == "domain_not_found" for signal in collected.signals):
+        collected.signals = [
+            signal for signal in collected.signals if signal.signal_id != "https_certificate"
+        ]
     collected.sources_answered = _unique(collected.sources_answered)
     collected.sources_failed = _unique(collected.sources_failed)
     collected.warnings = _unique(collected.warnings)

@@ -8,6 +8,9 @@ const props = defineProps<{ report: Report; target?: string }>()
 
 const recommendations = computed(() => props.report.recommendations.slice(0, 3))
 const failedSources = computed(() => props.report.sources_failed ?? [])
+const domainFindings = computed(() =>
+  props.report.findings.filter((finding) => finding.signal_id !== 'email_breaches'),
+)
 
 function formatCount(value: number | null | undefined): string {
   if (typeof value !== 'number') return '—'
@@ -56,6 +59,15 @@ function printReport(): void {
         {{ source }} · недоступний
       </span>
     </div>
+
+    <section v-if="domainFindings.length" class="report-section">
+      <h3>Адреса пошти</h3>
+      <ul class="finding-list">
+        <li v-for="(finding, index) in domainFindings" :key="`${finding.signal_id}-${index}`">
+          {{ finding.text }}
+        </li>
+      </ul>
+    </section>
 
     <section v-if="props.report.breaches.length" class="report-section">
       <h3>Відомі витоки</h3>

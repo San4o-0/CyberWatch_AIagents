@@ -4,6 +4,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from app.analysis.domains import domain_label, registrable_domain
+from app.analysis.email_domains import is_disposable, provider_lookalike
 from app.analysis.lookalike import lookalike_check
 from app.analysis.message_cues import MessageCue
 from app.analysis.risk_score import Impact, RiskSignal
@@ -201,6 +203,110 @@ def lookalike_signals(domain: str) -> list[RiskSignal]:
             },
         )
     ]
+
+
+RISKY_TLDS = frozenset(
+    {
+        "zip",
+        "mov",
+        "top",
+        "xyz",
+        "click",
+        "country",
+        "gq",
+        "tk",
+        "ml",
+        "cf",
+        "ga",
+        "work",
+        "rest",
+        "cam",
+        "icu",
+        "sbs",
+        "cfd",
+        "lol",
+        "bond",
+        "quest",
+        "buzz",
+        "monster",
+    }
+)
+PHISHING_DOMAIN_WORDS = frozenset(
+    {
+        "login",
+        "signin",
+        "logon",
+        "verify",
+        "verification",
+        "secure",
+        "account",
+        "update",
+        "unlock",
+        "confirm",
+        "recovery",
+        "wallet",
+        "refund",
+        "prize",
+        "bonus",
+    }
+)
+
+
+def dns_exists(data: dict[str, Any]) -> bool | None:
+    errors = data.get("errors")
+    if isinstance(errors, list) and "nxdomain" in errors:
+        return False
+    return True if data.get("found") is True else None
+
+
+def dns_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    if dns_exists(data) is not False:
+        return []
+    return [_signal("domain_not_found", "DNS", Impact.LOW, {"domain": data.get("domain")})]
+
+
+def domain_shape_signals(host: str) -> list[RiskSignal]:
+    registrable = registrable_domain(host) or host
+    signals: list[RiskSignal] = []
+    tld = registrable.rsplit(".", 1)[-1].lower()
+    if tld in RISKY_TLDS:
+        signals.append(_signal("risky_tld", "domain_analysis", Impact.LOW, {"tld": tld}))
+    if lookalike_check(host) is None:
+        tokens = re.split(r"[^a-z]+", domain_label(registrable).lower())
+        words = sorted({token for token in tokens if token in PHISHING_DOMAIN_WORDS})
+        if words:
+            signals.append(
+                _signal("phishing_keywords", "domain_analysis", Impact.LOW, {"words": words})
+            )
+    return signals
+
+
+def email_domain_signals(domain: str, dns_data: dict[str, Any] | None) -> list[RiskSignal]:
+    signals: list[RiskSignal] = []
+    if is_disposable(domain):
+        signals.append(_signal("email_disposable", "email_domain", Impact.LOW, {"domain": domain}))
+    provider = provider_lookalike(domain)
+    brand = lookalike_check(domain) if provider is None else None
+    if provider is not None or brand is not None:
+        signals.append(
+            _signal(
+                "email_domain_lookalike",
+                "email_domain",
+                Impact.HIGH,
+                {"domain": domain, "imitates": provider or (brand.brand_domain if brand else "")},
+            )
+        )
+    if dns_data is not None:
+        exists = dns_exists(dns_data)
+        errors = [str(error) for error in dns_data.get("errors") or []]
+        mx_records = (dns_data.get("records") or {}).get("MX") or []
+        if exists is False:
+            signals.append(
+                _signal("email_domain_missing", "DNS", Impact.MEDIUM, {"domain": domain})
+            )
+        elif exists and not mx_records and not any(e.startswith("MX:") for e in errors):
+            signals.append(_signal("email_no_mx", "DNS", Impact.LOW, {"domain": domain}))
+    return signals
 
 
 def message_signals(cues: list[MessageCue]) -> list[RiskSignal]:

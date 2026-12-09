@@ -56,6 +56,49 @@ _HOMOGLYPHS = str.maketrans(
 )
 _SEPARATORS = re.compile(r"[-_.\s]")
 _DIGIT_HOMOGLYPHS = frozenset("0135789")
+_DIGIT_SKELETON = str.maketrans(
+    {"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "9": "g"}
+)
+_SEQUENCE_SKELETON = (("rn", "m"), ("vv", "w"))
+_TOKEN_SPLIT = re.compile(r"[-_]+")
+_PHISHING_WORDS = frozenset(
+    {
+        "login",
+        "signin",
+        "logon",
+        "verify",
+        "verification",
+        "secure",
+        "security",
+        "account",
+        "accounts",
+        "update",
+        "support",
+        "help",
+        "service",
+        "auth",
+        "id",
+        "wallet",
+        "pay",
+        "payment",
+        "bonus",
+        "gift",
+        "prize",
+        "delivery",
+        "gov",
+        "official",
+        "confirm",
+        "unlock",
+        "recovery",
+        "reset",
+        "bank",
+        "card",
+        "refund",
+    }
+)
+_GENERIC_BRAND_TOKENS = frozenset(
+    {"apple", "steam", "office", "booking", "amazon", "prom", "meta", "olx", "diia", "gmail"}
+)
 
 
 @dataclass(frozen=True)
@@ -126,6 +169,36 @@ def _levenshtein(left: str, right: str, limit: int) -> int:
     return previous[-1]
 
 
+def _skeleton(value: str) -> str:
+    text = value.translate(_HOMOGLYPHS).lower().translate(_DIGIT_SKELETON)
+    for old, new in _SEQUENCE_SKELETON:
+        text = text.replace(old, new)
+    return text
+
+
+def _brand_with_extra_words(label: str, brand_token: str) -> bool:
+    tokens = [_skeleton(token) for token in _TOKEN_SPLIT.split(label.lower()) if token]
+    if not tokens:
+        return False
+    weak = len(brand_token) < 6 or brand_token in _GENERIC_BRAND_TOKENS
+    for start in range(len(tokens)):
+        for end in range(start + 1, min(len(tokens), start + 3) + 1):
+            gram = "".join(tokens[start:end])
+            matches = gram == brand_token or (not weak and _levenshtein(gram, brand_token, 1) <= 1)
+            if not matches:
+                continue
+            others = tokens[:start] + tokens[end:]
+            if others and (not weak or any(word in _PHISHING_WORDS for word in others)):
+                return True
+    compact = "".join(tokens)
+    if brand_token not in compact or compact == brand_token:
+        return False
+    if not weak:
+        return True
+    rest = compact.replace(brand_token, "", 1)
+    return any(word in rest for word in _PHISHING_WORDS if len(word) >= 4)
+
+
 def _subdomain_labels(host_unicode: str, registrable_unicode: str) -> tuple[str, ...]:
     host_labels = host_unicode.split(".")
     registrable_labels = registrable_unicode.split(".")
@@ -187,4 +260,20 @@ def lookalike_check(domain: str) -> LookalikeMatch | None:
                     reason="punycode" if punycode else "subdomain",
                 )
 
+        for token in normalized_tokens:
+            if _brand_with_extra_words(sld_unicode, token):
+                homoglyphs = _has_homoglyphs(sld_unicode) or punycode
+                return LookalikeMatch(
+                    brand=brand.name,
+                    brand_domain=brand.domain,
+                    distance=0,
+                    homoglyphs=homoglyphs,
+                    punycode=punycode,
+                    reason="punycode" if punycode else "brand_keyword",
+                )
+
     return None
+
+
+def edit_distance(left: str, right: str, limit: int) -> int:
+    return _levenshtein(left, right, limit)

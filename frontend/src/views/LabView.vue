@@ -5,9 +5,11 @@ import { api, errorMessage } from '../api/client'
 import type { LabReport, Report, RunStatus } from '../api/types'
 import BreachCard from '../components/BreachCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
+import ReportCard from '../components/ReportCard.vue'
 import UsernameCard from '../components/UsernameCard.vue'
+import { fingerprintFile } from '../fileFingerprint'
 
-type Tab = 'vuln' | 'email' | 'username'
+type Tab = 'vuln' | 'email' | 'file' | 'username'
 
 const activeTab = ref<Tab>('vuln')
 
@@ -41,6 +43,14 @@ const usernameReport = ref<Report | null>(null)
 const usernameTarget = ref('')
 const usernameStatus = ref<RunStatus | ''>('')
 const lastUsernameAt = ref('')
+
+const selectedFile = ref<File | null>(null)
+const fileStage = ref<'' | 'hashing' | 'checking'>('')
+const fileError = ref('')
+const fileWarnings = ref<string[]>([])
+const fileReport = ref<Report | null>(null)
+const fileSha = ref('')
+const dragOver = ref(false)
 
 const statusText = computed(() => {
   if (loading.value) return 'ZAP виконує spider та active scan. Це може зайняти до 90 секунд.'
@@ -148,6 +158,49 @@ async function runEmailCheck(): Promise<void> {
   }
 }
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`
+}
+
+async function runFileCheck(file: File): Promise<void> {
+  fileStage.value = 'hashing'
+  try {
+    const { sha256, magic } = await fingerprintFile(file)
+    fileSha.value = sha256
+    fileStage.value = 'checking'
+    const response = await api.checkFile({ sha256, file_name: file.name, size: file.size, magic })
+    fileReport.value = response.report
+    fileWarnings.value = response.warnings
+  } catch (caught) {
+    fileError.value = errorMessage(caught)
+  } finally {
+    fileStage.value = ''
+  }
+}
+
+function selectFile(file: File | null): void {
+  if (!file || fileStage.value) return
+  selectedFile.value = file
+  fileReport.value = null
+  fileError.value = ''
+  fileWarnings.value = []
+  fileSha.value = ''
+  void runFileCheck(file)
+}
+
+function pickFile(event: Event): void {
+  const input = event.target as HTMLInputElement
+  selectFile(input.files?.[0] ?? null)
+  input.value = ''
+}
+
+function dropFile(event: DragEvent): void {
+  dragOver.value = false
+  selectFile(event.dataTransfer?.files?.[0] ?? null)
+}
+
 function formatDate(value: string): string {
   if (!value) return ''
   const date = new Date(value)
@@ -169,12 +222,12 @@ onMounted(loadStatus)
   <section>
     <header class="page-head">
       <div>
-        <p class="eyebrow">Вразливості та витоки даних</p>
+        <p class="eyebrow">Вразливості, витоки пошти, файли та нікнейми</p>
         <h1>Сканер</h1>
         <p class="muted">
-          Одна сторінка для активного ZAP-скану сайту, перевірки пошти у відомих
-          витоках і пошуку публічних акаунтів за нікнеймом. Результати зберігаються
-          в історії.
+          Одна сторінка для активного ZAP-скану сайту, перевірки пошти у відомих витоках,
+          перевірки файлів і пошуку публічних акаунтів за нікнеймом. Результати
+          зберігаються в історії.
         </p>
       </div>
       <span class="soft-badge">Перевірка безпеки</span>
@@ -196,6 +249,14 @@ onMounted(loadStatus)
         @click="activeTab = 'email'"
       >
         Витоки пошти
+      </button>
+      <button
+        class="history-tab"
+        :class="{ active: activeTab === 'file' }"
+        type="button"
+        @click="activeTab = 'file'"
+      >
+        Файли
       </button>
       <button
         class="history-tab"
@@ -373,6 +434,67 @@ onMounted(loadStatus)
         <p class="muted">
           Сканер покаже сервіси, дати витоків і типи даних, які там були. Якщо витоків
           не знайдено — це не гарантує повної безпеки.
+        </p>
+      </div>
+    </template>
+
+    <template v-else-if="activeTab === 'file'">
+      <div class="lab-warning">
+        Файл не залишає ваш комп'ютер: браузер рахує його SHA-256 і читає перші байти, щоб
+        визначити справжній тип. У VirusTotal надсилається лише хеш — якщо файл там уже
+        перевіряли, ви побачите результат антивірусів.
+      </div>
+
+      <label
+        class="file-drop"
+        :class="{ active: dragOver, busy: fileStage !== '' }"
+        @dragover.prevent="dragOver = true"
+        @dragleave.prevent="dragOver = false"
+        @drop.prevent="dropFile"
+      >
+        <input class="sr-only" type="file" :disabled="fileStage !== ''" @change="pickFile" />
+        <strong class="break-all">
+          {{ selectedFile ? selectedFile.name : 'Перетягніть файл сюди або натисніть, щоб вибрати' }}
+        </strong>
+        <span class="muted small">
+          {{
+            selectedFile
+              ? formatSize(selectedFile.size)
+              : 'Програми (.exe, .msi), скрипти, документи, архіви — до 512 МБ'
+          }}
+        </span>
+      </label>
+
+      <p v-if="fileStage" class="status-banner status-warn">
+        {{ fileStage === 'hashing' ? 'Рахую SHA-256 у браузері…' : 'Перевіряю хеш у VirusTotal…' }}
+      </p>
+
+      <p v-if="fileSha" class="muted small break-all">
+        SHA-256: <code>{{ fileSha }}</code> ·
+        <a
+          :href="`https://www.virustotal.com/gui/file/${fileSha}`"
+          target="_blank"
+          rel="noopener noreferrer"
+          >відкрити у VirusTotal</a
+        >
+      </p>
+
+      <div v-if="fileWarnings.length" class="warning-box">
+        <strong>Що було недоступно</strong>
+        <ul class="warning-list">
+          <li v-for="(warning, index) in fileWarnings" :key="index">{{ warning }}</li>
+        </ul>
+      </div>
+
+      <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
+
+      <ReportCard v-if="fileReport" :report="fileReport" />
+
+      <div v-else-if="!fileStage" class="empty-state compact-empty">
+        <h2>Виберіть файл</h2>
+        <p class="muted">
+          Перевіримо, чи не замаскована програма під документ чи фото, чи не відомий файл
+          антивірусам і чи безпечно його відкривати.
         </p>
       </div>
     </template>

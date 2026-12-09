@@ -61,16 +61,6 @@ async def _user_for(session: AsyncSession, identity: oauth.OAuthIdentity) -> Use
     return user
 
 
-@router.get("/providers")
-async def providers() -> dict[str, list[dict[str, str]]]:
-    return {
-        "providers": [
-            {"id": provider.name, "title": provider.title}
-            for provider in oauth.configured_providers().values()
-        ]
-    }
-
-
 @router.get("/{provider}/start")
 async def start(provider: str) -> RedirectResponse:
     config = oauth.configured_providers().get(provider)

@@ -6,6 +6,7 @@ class CheckKind(StrEnum):
     DOMAIN = "domain"
     EMAIL = "email"
     MESSAGE = "message"
+    FILE = "file"
     USERNAME = "username"
 
 

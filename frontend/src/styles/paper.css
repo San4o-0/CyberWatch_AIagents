@@ -1503,3 +1503,27 @@ body::after {
     padding: 0;
   }
 }
+
+.app-shell .file-drop {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  margin: 16px 0;
+  padding: 32px 16px;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.app-shell .file-drop:hover,
+.app-shell .file-drop.active {
+  border-color: var(--ink);
+}
+
+.app-shell .file-drop.busy {
+  cursor: progress;
+  opacity: 0.7;
+}

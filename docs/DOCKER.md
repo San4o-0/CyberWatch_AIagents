@@ -151,6 +151,19 @@ docker compose up -d
 
 Міграції виконуються в entrypoint backend: `alembic upgrade head`.
 
+## Оновлення залежностей
+
+Backend встановлює точні версії з `backend/requirements.lock`, тож збірка не змінюється від
+нових релізів бібліотек. Щоб оновити залежності, змініть `pyproject.toml` (за потреби) і
+перегенеруйте lock в образі `python:3.12-slim`:
+
+```bash
+docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim sh -c "mkdir /tmp/b && cd /src && tar --exclude=.venv --exclude=__pycache__ -cf - . | tar -xf - -C /tmp/b && cd /tmp/b && pip install -q . && pip freeze --exclude cyberwatch-backend" > freeze.txt
+```
+
+У Git Bash на Windows додайте перед командою `MSYS_NO_PATHCONV=1`. Перенесіть рядки з `==` у
+`backend/requirements.lock`, перезберіть образ і прогоніть тести.
+
 ## Відкат
 
 ```powershell

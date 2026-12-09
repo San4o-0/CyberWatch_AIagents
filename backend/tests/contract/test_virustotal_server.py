@@ -140,3 +140,46 @@ def test_url_id_is_base64url() -> None:
     encoded = server._url_id("https://example.com")
     assert re.fullmatch(r"[A-Za-z0-9_-]+", encoded)
     assert "=" not in encoded
+
+
+SHA = "a" * 64
+
+
+async def test_file_report_found() -> None:
+    with respx.mock:
+        respx.get(f"https://www.virustotal.com/api/v3/files/{SHA}").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "attributes": {
+                            "last_analysis_stats": {"malicious": 7, "suspicious": 1},
+                            "type_description": "Win32 EXE",
+                            "popular_threat_classification": {
+                                "suggested_threat_label": "trojan.agent/tesla"
+                            },
+                            "signature_info": {"verified": "Unsigned"},
+                        }
+                    }
+                },
+            )
+        )
+        result = await server.vt_file_report(SHA.upper())
+    assert result["found"] is True
+    assert result["malicious"] == 7
+    assert result["threat_label"] == "trojan.agent/tesla"
+    assert result["type_description"] == "Win32 EXE"
+
+
+async def test_file_report_unknown_file() -> None:
+    with respx.mock:
+        respx.get(f"https://www.virustotal.com/api/v3/files/{SHA}").mock(
+            return_value=httpx.Response(404, json={"error": {"code": "NotFoundError"}})
+        )
+        result = await server.vt_file_report(SHA)
+    assert result == {"found": False, "sha256": SHA}
+
+
+async def test_file_report_rejects_bad_hash() -> None:
+    result = await server.vt_file_report("not-a-hash")
+    assert result["error"]["code"] == "invalid_input"

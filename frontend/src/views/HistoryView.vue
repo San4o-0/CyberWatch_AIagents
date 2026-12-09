@@ -38,6 +38,7 @@ const kindLabels: Record<CheckSummary['kind'], string> = {
   domain: 'Домен',
   email: 'Пошта',
   message: 'Повідомлення',
+  file: 'Файл',
   username: 'Нікнейм',
 }
 

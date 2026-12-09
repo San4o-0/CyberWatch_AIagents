@@ -1,3 +1,5 @@
+import pytest
+
 from app.analysis.lookalike import load_brands, lookalike_check
 
 
@@ -55,3 +57,42 @@ def test_unrelated_domain_is_not_flagged() -> None:
 def test_ip_and_empty_are_not_flagged() -> None:
     assert lookalike_check("127.0.0.1") is None
     assert lookalike_check("") is None
+
+
+@pytest.mark.parametrize(
+    ("domain", "brand"),
+    [
+        ("g00gle-login.com", "Google"),
+        ("google-login.com", "Google"),
+        ("paypa1-secure.com", "PayPal"),
+        ("monobank-support.net", "monobank"),
+        ("secure-privatbank.com", "ПриватБанк"),
+        ("faceb00k-security.com", "Meta"),
+        ("diia-gov.com", "Дія"),
+        ("apple-id-verify.com", "Apple"),
+        ("microsoft-365-login.net", "Microsoft"),
+        ("nova-poshta-delivery.com", "Нова пошта"),
+        ("gmail-login.com", "Google"),
+    ],
+)
+def test_brand_with_extra_words_is_flagged(domain: str, brand: str) -> None:
+    match = lookalike_check(domain)
+    assert match is not None
+    assert match.brand == brand
+
+
+@pytest.mark.parametrize(
+    "domain",
+    [
+        "apple-orchard.com",
+        "office-chairs.com",
+        "steam-games.com",
+        "meta-analysis.org",
+        "promotions.com",
+        "gift-shop.com",
+        "support.microsoft.com",
+        "web.telegram.org",
+    ],
+)
+def test_generic_words_are_not_flagged(domain: str) -> None:
+    assert lookalike_check(domain) is None

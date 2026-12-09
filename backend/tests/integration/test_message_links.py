@@ -69,3 +69,62 @@ async def test_links_on_same_domain_are_checked_once() -> None:
         "https://pay.example/b",
     ]
     assert MESSAGE_BUDGET_WARNING not in collected.warnings
+
+
+async def test_missing_domain_is_reported_clearly() -> None:
+    from app.agent.collection import collect_domain
+
+    hub = FakeHub(
+        {
+            "vt_domain_report": {"found": False},
+            "domain_rdap": {"found": False},
+            "domain_dns": {
+                "found": False,
+                "domain": "no-such-brand-xyz.com",
+                "errors": ["nxdomain"],
+            },
+        }
+    )
+    collected = await collect_domain("no-such-brand-xyz.com", ToolCaller(hub, None, max_calls=8))
+
+    assert "domain_not_found" in [signal.signal_id for signal in collected.signals]
+    assert "DNS" in collected.sources_answered
+    assert not any(warning.startswith("DNS:") for warning in collected.warnings)
+
+
+async def test_email_on_missing_domain_is_medium_risk() -> None:
+    from app.agent.collection import collect_email
+    from app.analysis.risk_score import risk_score
+    from app.enums import RiskLevel
+
+    hub = FakeHub(
+        {
+            "hibp_breaches": {"found": False, "count": 0, "breaches": []},
+            "domain_dns": {"found": False, "domain": "nope-zz91.com", "errors": ["nxdomain"]},
+        }
+    )
+    collected = await collect_email("user@nope-zz91.com", ToolCaller(hub, None, max_calls=8))
+    risk = risk_score(collected.signals, collected.sources_answered, collected.sources_failed)
+
+    assert risk.level is RiskLevel.MEDIUM
+    assert "email_domain_missing" in [signal.signal_id for signal in risk.signals]
+    assert all(
+        call[1].get("domain") == "nope-zz91.com" for call in hub.calls if call[0] == "domain_dns"
+    )
+    assert "user@nope-zz91.com" not in str([signal.value for signal in risk.signals])
+
+
+async def test_missing_domain_hides_certificate_noise() -> None:
+    from app.agent.collection import collect_domain
+
+    hub = FakeHub(
+        {
+            "vt_domain_report": {"found": True, "last_https_certificate": None},
+            "domain_rdap": {"found": False},
+            "domain_dns": {"found": False, "errors": ["nxdomain"]},
+        }
+    )
+    collected = await collect_domain("ghost-domain-zz.com", ToolCaller(hub, None, max_calls=8))
+    signal_ids = [signal.signal_id for signal in collected.signals]
+    assert "domain_not_found" in signal_ids
+    assert "https_certificate" not in signal_ids

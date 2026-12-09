@@ -67,3 +67,17 @@ async def check_username_quota(session: AsyncSession, user_id: uuid.UUID) -> boo
         )
     )
     return int(count or 0) < settings.username_rate_limit_per_hour
+
+
+async def check_file_quota(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    cutoff = datetime.now(UTC) - timedelta(hours=1)
+    count = await session.scalar(
+        select(func.count())
+        .select_from(Check)
+        .where(
+            Check.user_id == user_id,
+            Check.kind == CheckKind.FILE.value,
+            Check.created_at >= cutoff,
+        )
+    )
+    return int(count or 0) < settings.user_rate_limit_per_hour

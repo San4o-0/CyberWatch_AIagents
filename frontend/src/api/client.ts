@@ -6,6 +6,7 @@ import type {
   CheckDetail,
   CheckSummary,
   EmailBreachResponse,
+  FileCheckResponse,
   LabDetail,
   LabResponse,
   LabStatus,
@@ -88,7 +89,8 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   me: () => request<User>('/auth/me'),
-  oauthProviders: () => request<{ providers: OAuthProviderInfo[] }>('/auth/oauth/providers'),
+  authOptions: () =>
+    request<{ providers: OAuthProviderInfo[]; demo_enabled: boolean }>('/auth/options'),
   oauthStartUrl: (provider: string) => `${BASE}/auth/oauth/${encodeURIComponent(provider)}/start`,
   chat: (message: string, conversationId?: string | null) =>
     request<ChatResponse>('/chat', {
@@ -111,6 +113,11 @@ export const api = {
     request<UsernameCheckResponse>('/username/check', {
       method: 'POST',
       body: JSON.stringify({ username }),
+    }),
+  checkFile: (payload: { sha256: string; file_name: string; size: number; magic: string }) =>
+    request<FileCheckResponse>('/files/check', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {

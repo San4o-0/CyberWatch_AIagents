@@ -55,8 +55,8 @@ async def finish_login(client: AsyncClient, state: str, nonce: str | None) -> st
 
 
 async def test_providers_list_only_configured(api_client: AsyncClient) -> None:
-    response = await api_client.get("/auth/oauth/providers")
-    assert response.json() == {"providers": [{"id": "github", "title": "GitHub"}]}
+    response = await api_client.get("/auth/options")
+    assert response.json()["providers"] == [{"id": "github", "title": "GitHub"}]
     assert (await api_client.get("/auth/oauth/google/start")).status_code == 404
 
 

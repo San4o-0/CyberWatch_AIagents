@@ -24,6 +24,13 @@ settings.openai_api_key = None
 settings.openai_base_url = None
 
 
+@pytest.fixture(autouse=True)
+def _reset_auth_throttles() -> None:
+    from app.api.auth import reset_auth_throttles
+
+    reset_auth_throttles()
+
+
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:

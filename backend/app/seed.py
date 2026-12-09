@@ -48,6 +48,9 @@ def _demo_report(level: RiskLevel, summary: str) -> Report:
 
 
 async def seed() -> None:
+    if not settings.demo_enabled:
+        print("Demo account is disabled (DEMO_ENABLED=false), nothing to seed.")
+        return
     async with SessionLocal() as session:
         email = settings.demo_email.strip().lower()
         user = await session.scalar(select(User).where(User.email == email))

@@ -40,7 +40,11 @@ def signal_fact(signal: RiskSignal) -> str:
         brand = value.get("brand") or "відомий бренд"
         domain = value.get("brand_domain") or ""
         reason = value.get("reason")
-        suffix = " (схожість або гомогліфи)" if reason in {"distance", "homoglyph"} else ""
+        suffix = {
+            "distance": " (схожість або гомогліфи)",
+            "homoglyph": " (схожість або гомогліфи)",
+            "brand_keyword": " (назва бренду з додатковими словами в адресі)",
+        }.get(str(reason), "")
         return f"Домен схожий на {brand} ({domain}), але йому не належить{suffix}."
     if signal.signal_id == "urlscan_redirect":
         return "Сканування URLScan показало перенаправлення на інший домен."
@@ -62,6 +66,82 @@ def signal_fact(signal: RiskSignal) -> str:
         sites = value.get("sites") or []
         label = ", ".join(str(site) for site in sites[:5])
         return f"Maigret: нікнейм знайдено на {count} сайтах: {label}."
+    if signal.signal_id == "domain_not_found":
+        return (
+            "Такого домену не існує: DNS не знаходить адреси. Сторінка не відкриється — "
+            "можливо, це помилка в адресі або домен уже видалили."
+        )
+    if signal.signal_id == "vt_file_reputation":
+        malicious = int(value.get("malicious") or 0)
+        suspicious = int(value.get("suspicious") or 0)
+        threat_label = value.get("threat_label")
+        threat = f" Загроза: {threat_label}." if threat_label else ""
+        return (
+            f"VirusTotal: {malicious} антивірусів позначили файл шкідливим, "
+            f"{suspicious} — підозрілим.{threat}"
+        )
+    if signal.signal_id == "file_double_extension":
+        return (
+            f"Подвійне розширення: файл видає себе за .{value.get('shown_as')}, "
+            f"а насправді це .{value.get('real_extension')} — програма або скрипт."
+        )
+    if signal.signal_id == "file_bidi_trick":
+        return (
+            "У назві файлу є невидимий символ, що перевертає текст: справжнє розширення "
+            "приховано. Це типовий прийом для маскування програм."
+        )
+    if signal.signal_id == "file_disguised_executable":
+        return (
+            f"Насправді це виконувана програма, хоча розширення — {value.get('extension')}. "
+            "Файл замаскований."
+        )
+    if signal.signal_id == "file_script":
+        return (
+            f"Це скрипт або ярлик (.{value.get('extension')}): він може виконати команди "
+            "на комп'ютері одразу після відкриття."
+        )
+    if signal.signal_id == "file_rare_executable":
+        return (
+            f"Це програма рідкісного типу (.{value.get('extension')}): звичайний софт так "
+            "не поширюють, у таких файлах часто ховають шкідливий код."
+        )
+    if signal.signal_id == "file_executable":
+        return (
+            f"Це програма (.{value.get('extension')}): запускайте її, лише якщо завантажили "
+            "з офіційного сайту розробника."
+        )
+    if signal.signal_id == "file_macro":
+        return (
+            f"Документ із макросами (.{value.get('extension')}): макроси можуть запустити "
+            "шкідливий код."
+        )
+    if signal.signal_id == "file_disk_image":
+        return (
+            f"Образ диска (.{value.get('extension')}): у таких файлах часто ховають програми, "
+            "щоб обійти захист пошти й браузера."
+        )
+    if signal.signal_id == "email_domain_missing":
+        return (
+            f"Домену пошти {value.get('domain')} не існує — на таку адресу не можна надіслати "
+            "лист. Якщо лист прийшов «з неї», відправника підроблено."
+        )
+    if signal.signal_id == "email_no_mx":
+        return f"Домен {value.get('domain')} не приймає пошту: у нього немає MX-записів."
+    if signal.signal_id == "email_disposable":
+        return (
+            f"{value.get('domain')} — сервіс одноразової пошти. Такі адреси не використовують "
+            "для справжніх акаунтів, банків чи держсервісів."
+        )
+    if signal.signal_id == "email_domain_lookalike":
+        return (
+            f"Домен {value.get('domain')} схожий на {value.get('imitates')}, але це інший домен — "
+            "типовий прийом шахраїв."
+        )
+    if signal.signal_id == "risky_tld":
+        return f"Домен у зоні .{value.get('tld')}, яку часто використовують для фішингу."
+    if signal.signal_id == "phishing_keywords":
+        words = ", ".join(str(word) for word in value.get("words") or [])
+        return f"В адресі є слова, типові для фішингових сайтів: {words}."
     return "Знайдено підозрілу ознаку."
 
 
@@ -298,7 +378,36 @@ def template_report(
                 "Не вводьте пароль, код підтвердження чи дані картки на незнайомих сторінках.",
             ]
         )
-    if kind is CheckKind.EMAIL:
+    signal_ids = {signal.signal_id for signal in result.signals}
+    if kind is CheckKind.FILE:
+        recommendations.extend(
+            [
+                "Не відкривайте файл, якщо не чекали його або не впевнені у відправнику.",
+                "Завантажуйте програми лише з офіційних сайтів розробників.",
+            ]
+        )
+        if "file_macro" in signal_ids:
+            recommendations.append(
+                "Відкрийте документ у режимі захищеного перегляду й не вмикайте макроси."
+            )
+        if signal_ids & {"file_double_extension", "file_bidi_trick", "file_disguised_executable"}:
+            recommendations.append(
+                "Файл замаскований: видаліть його і не пересилайте іншим; якщо вже запустили — "
+                "перевірте комп'ютер антивірусом і змініть паролі з іншого пристрою."
+            )
+    if signal_ids & {"email_domain_missing", "email_domain_lookalike"}:
+        recommendations.append(
+            "Не відповідайте на листи з цієї адреси й не переходьте за посиланнями з них: "
+            "справжні сервіси пишуть зі своїх офіційних доменів."
+        )
+    if "email_disposable" in signal_ids:
+        recommendations.append(
+            "Для банку, держсервісів і важливих акаунтів використовуйте постійну пошту, "
+            "а не одноразову."
+        )
+    if kind is CheckKind.EMAIL and (
+        email_signal is not None or not signal_ids & {"email_domain_missing"}
+    ):
         recommendations.extend(
             [
                 "Змініть пароль у сервісах, які з'явилися у витоках, і ввімкніть "
@@ -335,6 +444,11 @@ def template_report(
     if any(signal.signal_id == "lookalike_brand" for signal in result.signals):
         recommendations.append(
             "Схоже на підробку бренду: перейдіть на офіційний сайт, набравши адресу вручну."
+        )
+    if any(signal.signal_id == "domain_not_found" for signal in result.signals):
+        recommendations.append(
+            "Перевірте, чи правильно написана адреса; якщо посилання прийшло в повідомленні, "
+            "не довіряйте відправнику."
         )
     if any(signal.signal_id == "message_manipulation" for signal in result.signals):
         recommendations.append(

@@ -10,10 +10,13 @@ RUN groupadd --system cyberwatch \
 
 WORKDIR /app
 
+COPY requirements.lock ./
+RUN pip install -r requirements.lock
+
 COPY pyproject.toml ./
 COPY app ./app
 COPY mcp_servers ./mcp_servers
-RUN pip install .
+RUN pip install --no-deps .
 
 COPY alembic.ini ./
 COPY migrations ./migrations
@@ -24,4 +27,4 @@ USER cyberwatch
 EXPOSE 8000
 STOPSIGNAL SIGTERM
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]
