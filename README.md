@@ -21,6 +21,8 @@
 - HIBP: витоки, маска й хеш пошти, без повної адреси в моделі/логах/БД;
 - XposedOrNot як безкоштовне джерело перевірки пошти без ключа (`BREACH_PROVIDER=xon`
   або резерв через `XON_FALLBACK=true`);
+- пошук публічних акаунтів за нікнеймом через Maigret (`username-mcp`): список
+  профілів, посилання, категорії сайтів, окремий ліміт 5 перевірок/год;
 - аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
@@ -41,7 +43,8 @@
 ## Стек
 
 - **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
-- **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`
+- **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`,
+  `username-mcp` (Maigret)
 - **Frontend:** Vue 3, Vite, TypeScript, Three.js (3D-щит на лендінгу)
 - **БД:** PostgreSQL 16
 - **Якість:** ruff, mypy, pytest, офлайн-evals у CI
@@ -148,6 +151,21 @@ ZAP перевіряється наживо через `/lab/status`; якщо �
 кнопка сканування вимкнена, а стан можна оновити кнопкою «Оновити стан ZAP».
 Деталі ZAP: [docs/adr/0008-lab-mode.md](docs/adr/0008-lab-mode.md).
 
+## Перевірка нікнейма
+
+Сторінка **Сканер → Нікнейм** і чат (`Перевір нікнейм soxoj`) запускають Maigret:
+він перевіряє популярні сайти (типово топ-50 за рангом) і показує публічні профілі,
+посилання та категорії. Результат зберігається в історії як `username`.
+
+- Нікнейм не є доказом належності акаунта людині; звіт це прямо зазначає.
+- Перевірка надсилає нікнейм на багато сторонніх сайтів. Використовуйте її для власного
+  нікнейма або з дозволу людини.
+- Ліміт — 5 перевірок/год на користувача, кеш — 24 год.
+- Maigret не замінює HIBP: він не перевіряє витоки, а лише наявність профілів.
+
+Налаштування Maigret — у `mcp.env` (див. `mcp.env.example`): `MAIGRET_TOP_SITES`,
+`MAIGRET_TIMEOUT_S`, `MAIGRET_EXCLUDED_TAGS`, `MAIGRET_HARD_TIMEOUT_S`.
+
 ## Поради з кібергігієни
 
 Вкладка **Поради** містить практичний чекліст і правила:
@@ -212,7 +230,7 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
                     │            │                                urlscan-mcp
                     │            ├─ risk_score (код)              hibp-mcp
                     │            ├─ explanation validator         domain-mcp
-                    │            └─ pending_actions (згода)
+                    │            └─ pending_actions (згода)       username-mcp
                     └─ PostgreSQL: users, conversations, messages, checks,
                        agent_runs, signals, pending_actions, service_cache
 ```
@@ -248,7 +266,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | POST | `/lab/scan` | ZAP active scan для будь-якого http/https URL (allowlist вимкнено) |
 | GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан lab-режиму + live-перевірка ZAP, історія сканів |
 | POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
-| GET | `/checks`, `/checks/{id}` | Історія перевірок, зокрема витоків пошти |
+| POST | `/username/check` | Публічні акаунти за нікнеймом через Maigret |
+| GET | `/checks`, `/checks/{id}` | Історія перевірок, зокрема витоків пошти й нікнеймів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
 | GET | `/checks`, `/checks/{id}`, DELETE `/checks/{id}` | Історія |
 | GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів |
@@ -265,6 +284,9 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 - HIBP: тестовий ключ працює лише для `@hibp-integration-tests.com`; для справжніх адрес
   потрібен Core 1 (4,39 $/міс, оплата за рік). Безкоштовно — `BREACH_PROVIDER=xon`
   (XposedOrNot, без ключа, 25 запитів/год на IP).
+- Maigret: без ключа; перевіряє популярні сайти, частина з них блокує запити або
+  показує CAPTCHA. Результат може бути неповним, а наявність профілю не доводить
+  належності акаунта. Ліміт — 5 перевірок/год.
 - Ліміт користувача: 20 запитів/год.
 
 ## Evals
@@ -286,6 +308,8 @@ python ../evals/run.py --offline
 - Пошта маскується (`s***@gmail.com`) і хешується з сіллю; модель бачить лише маску.
 - Тексти зовнішніх джерел — недовірені дані; інструкції з них ігноруються, підозрілі
   абзаци вирізаються, побічні дії — лише за згодою.
+- Maigret надсилає лише нікнейм, не пошту чи інші дані; сирий HTML профілів не
+  передається моделі. Перевірка нікнейма є opt-in і має окремий ліміт.
 - Кожен звіт містить застереження про межі перевірки.
 - Для публічного розгортання потрібні email-верифікація, антиабюз і ротація `SECRET_KEY`.
 
