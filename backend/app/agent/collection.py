@@ -19,6 +19,7 @@ from app.agent.signals import (
     rdap_signals,
     urlscan_result_signals,
     urlscan_search_signals,
+    username_signals,
     vt_domain_signals,
     vt_url_signals,
 )
@@ -34,6 +35,8 @@ from app.db.models import PendingAction
 from app.enums import CheckKind, RunStatus
 from app.mcp_client.client import McpHub, ToolResult
 from app.services.cache import cache_key, get_cached, put_cached
+from mcp_servers.common.errors import ToolError
+from mcp_servers.common.validation import normalize_username
 
 MESSAGE_BUDGET_WARNING = (
     "Ліміт перевірок на запит вичерпано: частину посилань перевірено не повністю"
@@ -416,6 +419,48 @@ async def collect_email(email: str, caller: ToolCaller) -> Collected:
     return collected
 
 
+def _normalize_username(value: str) -> str:
+    try:
+        return normalize_username(value)
+    except ToolError as exc:
+        raise InvalidTargetError(str(exc)) from exc
+
+
+async def collect_username(username: str, caller: ToolCaller) -> Collected:
+    normalized = _normalize_username(username)
+    collected = Collected(
+        kind=CheckKind.USERNAME,
+        target_display=normalized,
+        target_hash=hash_target(normalized.casefold()),
+    )
+
+    result = await caller.call(
+        "username_search",
+        {"username": normalized},
+        cache_target=collected.target_hash,
+    )
+    data = result.data or {}
+    if result.ok and data.get("inconclusive") is True:
+        collected.sources_failed.append("Maigret")
+        collected.warnings.append(
+            "Maigret: перевірені сайти не дали однозначної відповіді "
+            "(блокування, CAPTCHA або тайм-аут)"
+        )
+    else:
+        data = _record_source(
+            result,
+            label="Maigret",
+            answered=collected.sources_answered,
+            failed=collected.sources_failed,
+            warnings=collected.warnings,
+            definitive_negative=True,
+        )
+        collected.signals.extend(username_signals(data))
+    collected.evidence["username_search"] = data
+    finish_status(collected)
+    return collected
+
+
 async def collect_message(message: str, caller: ToolCaller) -> Collected:
     links = extract_links(message)
     cues = detect_cues(message)
@@ -520,7 +565,13 @@ def finish_status(collected: Collected) -> None:
         collected.status = RunStatus.AWAITING_CONSENT
     elif collected.sources_failed or (
         not collected.sources_answered
-        and collected.kind in {CheckKind.URL, CheckKind.DOMAIN, CheckKind.EMAIL}
+        and collected.kind
+        in {
+            CheckKind.URL,
+            CheckKind.DOMAIN,
+            CheckKind.EMAIL,
+            CheckKind.USERNAME,
+        }
     ):
         collected.status = RunStatus.PARTIAL
     else:

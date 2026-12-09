@@ -45,6 +45,12 @@ _EMAIL_SCHEMA: dict[str, Any] = {
     "required": ["email"],
     "additionalProperties": False,
 }
+_USERNAME_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"username": {"type": "string", "minLength": 2, "maxLength": 64}},
+    "required": ["username"],
+    "additionalProperties": False,
+}
 _SUBMIT_URLSCAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -131,6 +137,13 @@ TOOLS: dict[str, ToolSpec] = {
             "Читає TXT, SPF, DMARC, MX і DNSSEC для аудиту поштової безпеки домену.",
             _DOMAIN_SCHEMA,
         ),
+        ToolSpec(
+            "username_search",
+            "username",
+            "Шукає публічні акаунти за нікнеймом на популярних сайтах. Повертає лише "
+            "факт наявності профілю та посилання; не доводить, що акаунт належить людині.",
+            _USERNAME_SCHEMA,
+        ),
     )
 }
 
@@ -142,8 +155,10 @@ INTENT_TOOLS: dict[Intent, tuple[str, ...]] = {
     Intent.DOMAIN: DOMAIN_TOOLS,
     Intent.EMAIL: ("hibp_breaches",),
     Intent.MESSAGE: URL_TOOLS,
+    Intent.USERNAME: ("username_search",),
     Intent.ADVICE: (),
     Intent.HISTORY: (),
+    Intent.SMALL_TALK: (),
 }
 
 LOCAL_ANALYSES: dict[Intent, tuple[str, ...]] = {
@@ -151,8 +166,10 @@ LOCAL_ANALYSES: dict[Intent, tuple[str, ...]] = {
     Intent.DOMAIN: ("normalize_domain", "lookalike_check"),
     Intent.EMAIL: ("mask_email", "hash_target"),
     Intent.MESSAGE: ("extract_links", "message_cues", "lookalike_check"),
+    Intent.USERNAME: ("normalize_username", "hash_target"),
     Intent.ADVICE: (),
     Intent.HISTORY: (),
+    Intent.SMALL_TALK: (),
 }
 
 

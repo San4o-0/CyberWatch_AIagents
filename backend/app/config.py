@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     tool_timeout_s: int = 15
     urlscan_poll_timeout_s: int = 60
     user_rate_limit_per_hour: int = 20
+    username_rate_limit_per_hour: int = 5
     service_cache_ttl_hours: int = 24
     max_context_messages: int = 10
     pending_action_ttl_minutes: int = 30

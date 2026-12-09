@@ -8,7 +8,7 @@ from app.analysis.abuse import contains_profanity
 from app.analysis.message_cues import CUE_LABELS
 from app.analysis.risk_score import Impact, RiskResult, RiskSignal
 from app.enums import CheckKind, RiskLevel
-from app.schemas.chat import BreachItem, Finding, Report
+from app.schemas.chat import BreachItem, Finding, Report, UsernameAccount
 
 DEFAULT_LIMITATIONS = (
     "Перевірка спирається на зовнішні бази та не гарантує виявлення всіх загроз. "
@@ -57,6 +57,11 @@ def signal_fact(signal: RiskSignal) -> str:
         names = value.get("breaches") or []
         label = ", ".join(str(name) for name in names[:5])
         return f"Пошта з'являється у {count} відомих витоках: {label}."
+    if signal.signal_id == "username_accounts":
+        count = value.get("count") or 0
+        sites = value.get("sites") or []
+        label = ", ".join(str(site) for site in sites[:5])
+        return f"Maigret: нікнейм знайдено на {count} сайтах: {label}."
     return "Знайдено підозрілу ознаку."
 
 
@@ -120,6 +125,34 @@ def _breach_fields(
     return items, _optional_int(count), email_signal.source
 
 
+def _username_fields(
+    username_signal: RiskSignal | None,
+) -> tuple[list[UsernameAccount], int | None, str | None]:
+    if username_signal is None:
+        return [], None, None
+    accounts_raw = username_signal.value.get("accounts")
+    items: list[UsernameAccount] = []
+    if isinstance(accounts_raw, list):
+        for item in accounts_raw:
+            if not isinstance(item, dict):
+                continue
+            site = str(item.get("site") or "").strip()
+            if not site:
+                continue
+            tags = item.get("tags")
+            rank = item.get("rank")
+            items.append(
+                UsernameAccount(
+                    site=site,
+                    url=str(item["url"]) if item.get("url") is not None else None,
+                    tags=[str(tag) for tag in tags] if isinstance(tags, list) else [],
+                    rank=rank if isinstance(rank, int) else None,
+                )
+            )
+    count = _optional_int(username_signal.value.get("count"))
+    return items, count, username_signal.source
+
+
 def template_report(
     result: RiskResult,
     *,
@@ -179,13 +212,39 @@ def template_report(
         (signal for signal in result.signals if signal.signal_id == "email_breaches"),
         None,
     )
+    username_signal = next(
+        (signal for signal in result.signals if signal.signal_id == "username_accounts"),
+        None,
+    )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
+    accounts, account_count, account_source = _username_fields(username_signal)
     if kind is CheckKind.EMAIL and result.sources_answered:
         if breach_source is None:
             breach_source = _email_source(result)
         if breach_count is None:
             breach_count = 0
-    if kind is CheckKind.EMAIL and email_signal is not None:
+    if kind is CheckKind.USERNAME:
+        if account_source is None:
+            account_source = "Maigret"
+        if account_count is None:
+            account_count = 0
+    if kind is CheckKind.USERNAME and account_count:
+        summary = (
+            f"Нікнейм знайдено на {account_count} перевірених сайтах. Це не означає, що "
+            "акаунти належать вам або що вони становлять загрозу, але збільшує цифровий "
+            "слід. Перегляньте список і закрийте зайві акаунти."
+        )
+    elif kind is CheckKind.USERNAME and result.level is RiskLevel.UNKNOWN:
+        summary = (
+            "Недостатньо даних, щоб оцінити цифровий слід нікнейма: перевірені сайти "
+            "не дали однозначної відповіді."
+        )
+    elif kind is CheckKind.USERNAME:
+        summary = (
+            "Нікнейм не знайдено на перевірених сайтах. Це не гарантує, що акаунтів "
+            "немає: частина сайтів могла бути недоступною або не входити до перевірки."
+        )
+    elif kind is CheckKind.EMAIL and email_signal is not None:
         email_value = email_signal.value
         if result.level is RiskLevel.HIGH:
             summary = (
@@ -248,6 +307,15 @@ def template_report(
                 "Не переходьте за посиланнями з листів про «термінове оновлення пароля».",
             ]
         )
+    if kind is CheckKind.USERNAME:
+        recommendations.extend(
+            [
+                "Перегляньте знайдені акаунти й переконайтеся, що кожен із них ваш.",
+                "Закрийте або видаліть старі акаунти, якими ви не користуєтесь.",
+                "Увімкніть двофакторну автентифікацію на важливих акаунтах.",
+                "Не використовуйте один нікнейм разом із відкритими особистими даними.",
+            ]
+        )
     if email_signal is not None:
         email_value = email_signal.value
         if email_value.get("has_credentials"):
@@ -285,6 +353,12 @@ def template_report(
             f" {provider} показує лише факти відомих витоків; він не знає, чи це ваш поточний "
             "пароль і чи змінювали ви його після витоку."
         )
+    if kind is CheckKind.USERNAME:
+        limitations += (
+            " Maigret перевіряє лише частину популярних сайтів і може пропускати акаунти; "
+            "сайти можуть блокувати перевірку або показувати CAPTCHA. Наявність профілю "
+            "не доводить, що він належить конкретній людині."
+        )
     if warnings:
         limitations = f"{limitations} Недоступні або неповні джерела: {'; '.join(warnings)}."
 
@@ -299,6 +373,9 @@ def template_report(
         breaches=breaches,
         breach_count=breach_count,
         breach_source=breach_source,
+        accounts=accounts,
+        account_count=account_count,
+        account_source=account_source,
     )
 
 
@@ -392,7 +469,12 @@ def validate_explanation(
         (signal for signal in signals if signal.signal_id == "email_breaches"),
         None,
     )
+    username_signal = next(
+        (signal for signal in signals if signal.signal_id == "username_accounts"),
+        None,
+    )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
+    accounts, account_count, account_source = _username_fields(username_signal)
     if email_signal is None and sources:
         breach_source = next(
             (candidate for candidate in ("XposedOrNot", "HIBP") if candidate in sources),
@@ -400,6 +482,9 @@ def validate_explanation(
         )
         if breach_source is not None:
             breach_count = 0
+    if username_signal is None and "Maigret" in sources:
+        account_source = "Maigret"
+        account_count = 0
     return Report(
         risk_level=level,
         summary=summary,
@@ -411,4 +496,7 @@ def validate_explanation(
         breaches=breaches,
         breach_count=breach_count,
         breach_source=breach_source,
+        accounts=accounts,
+        account_count=account_count,
+        account_source=account_source,
     )

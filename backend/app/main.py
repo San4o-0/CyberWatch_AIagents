@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.api import actions, audit, auth, breach, chat, checks, lab, oauth, system
+from app.api import actions, audit, auth, breach, chat, checks, lab, oauth, system, username
 from app.config import settings
 from app.db.session import DB_ERRORS
 from app.mcp_client.client import mcp_hub
@@ -82,6 +82,7 @@ app.include_router(chat.router)
 app.include_router(actions.router)
 app.include_router(checks.router)
 app.include_router(breach.router)
+app.include_router(username.router)
 app.include_router(audit.router)
 app.include_router(lab.router)
 app.include_router(system.router)

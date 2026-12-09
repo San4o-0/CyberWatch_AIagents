@@ -31,6 +31,13 @@ class BreachItem(BaseModel):
     is_spam_list: bool | None = None
 
 
+class UsernameAccount(BaseModel):
+    site: str
+    url: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    rank: int | None = None
+
+
 class Report(BaseModel):
     risk_level: RiskLevel
     summary: str
@@ -42,6 +49,9 @@ class Report(BaseModel):
     breaches: list[BreachItem] = Field(default_factory=list)
     breach_count: int | None = None
     breach_source: str | None = None
+    accounts: list[UsernameAccount] = Field(default_factory=list)
+    account_count: int | None = None
+    account_source: str | None = None
 
 
 class PendingActionOut(BaseModel):
@@ -63,3 +73,4 @@ class ChatResponse(BaseModel):
     trace_id: str
     warnings: list[str] = Field(default_factory=list)
     scan_result: dict[str, object] | None = None
+    target_display: str | None = None

@@ -323,6 +323,59 @@ def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
     ]
 
 
+def username_signals(data: dict[str, Any]) -> list[RiskSignal]:
+    accounts = data.get("accounts")
+    if not isinstance(accounts, list) or not accounts:
+        return []
+
+    cleaned: list[dict[str, Any]] = []
+    tags: set[str] = set()
+    seen_urls: set[str] = set()
+    for item in accounts[:50]:
+        if not isinstance(item, dict):
+            continue
+        site = str(item.get("site") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not site or not url.startswith(("http://", "https://")) or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        item_tags = [
+            str(tag).strip()
+            for tag in (item.get("tags") or [])
+            if isinstance(tag, str) and tag.strip()
+        ][:10]
+        tags.update(tag.lower() for tag in item_tags)
+        rank = item.get("rank")
+        cleaned.append(
+            {
+                "site": site,
+                "url": url,
+                "tags": item_tags,
+                "rank": rank if isinstance(rank, int) else None,
+            }
+        )
+    if not cleaned:
+        return []
+
+    reported = data.get("count")
+    count = reported if isinstance(reported, int) and reported > 0 else len(cleaned)
+    sensitive = bool(tags & {"nsfw", "adult", "porn", "dating"})
+    return [
+        _signal(
+            "username_accounts",
+            "Maigret",
+            Impact.MEDIUM if sensitive else Impact.LOW,
+            {
+                "count": count,
+                "accounts": cleaned[:20],
+                "sites": [item["site"] for item in cleaned[:10]],
+                "categories": sorted(tags)[:20],
+                "sensitive_categories": sensitive,
+            },
+        )
+    ]
+
+
 def numbers_in(value: Any) -> set[int]:
     found: set[int] = set()
     if isinstance(value, bool):

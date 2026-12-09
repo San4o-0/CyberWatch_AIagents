@@ -6,6 +6,7 @@ class CheckKind(StrEnum):
     DOMAIN = "domain"
     EMAIL = "email"
     MESSAGE = "message"
+    USERNAME = "username"
 
 
 class RiskLevel(StrEnum):
@@ -39,5 +40,7 @@ class Intent(StrEnum):
     DOMAIN = "domain"
     EMAIL = "email"
     MESSAGE = "message"
+    USERNAME = "username"
     ADVICE = "advice"
     HISTORY = "history"
+    SMALL_TALK = "small_talk"
