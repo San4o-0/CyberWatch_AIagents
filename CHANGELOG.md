@@ -10,6 +10,20 @@
   піднімаються без профілю `lab`.
 - Шрифти інтерфейсу: системні (Segoe UI / San Francisco, Consolas) замість Golos Text,
   Literata й IBM Plex Mono; застосунок більше не звертається до Google Fonts.
+- Backend встановлює точні версії залежностей з `backend/requirements.lock`; CI збирає
+  Docker-образи на кожен push.
+- `/metrics` більше не доступний ззовні через nginx; `/auth/oauth/providers` замінено на
+  `/auth/options` (провайдери входу й ознака демо-режиму).
+
+### Security
+
+- Режим `ENVIRONMENT=production`: backend не стартує з дефолтним `SECRET_KEY`, увімкненим
+  демо-акаунтом або `PUBLIC_BASE_URL` без HTTPS; вимикаються `/docs`, `/redoc`, `/openapi.json`;
+  вхід демо-акаунтом блокується, коли `DEMO_ENABLED=false`.
+- Ліміти: 5 невдалих входів на пошту й 20 на IP за 15 хв, 5 реєстрацій з IP на годину.
+  Справжній IP клієнта береться з довіреного reverse proxy.
+- nginx: CSP, HSTS, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, довге кешування
+  файлів з хешем в імені.
 
 ### Added
 
