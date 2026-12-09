@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api import actions, audit, auth, breach, chat, checks, lab, oauth, system
-from app.config import settings
+from app.config import production_problems, settings
 from app.db.session import DB_ERRORS
 from app.mcp_client.client import mcp_hub
 from app.observability import metrics
@@ -20,6 +20,9 @@ logger = logging.getLogger("cyberwatch.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
+    problems = production_problems(settings)
+    if problems:
+        raise RuntimeError("Небезпечна конфігурація для production: " + "; ".join(problems))
     app.state.mcp_hub = mcp_hub
     await mcp_hub.start()
     try:
@@ -28,7 +31,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await mcp_hub.stop()
 
 
-app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    lifespan=lifespan,
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 
 
 @app.middleware("http")

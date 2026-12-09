@@ -87,7 +87,8 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   me: () => request<User>('/auth/me'),
-  oauthProviders: () => request<{ providers: OAuthProviderInfo[] }>('/auth/oauth/providers'),
+  authOptions: () =>
+    request<{ providers: OAuthProviderInfo[]; demo_enabled: boolean }>('/auth/options'),
   oauthStartUrl: (provider: string) => `${BASE}/auth/oauth/${encodeURIComponent(provider)}/start`,
   chat: (message: string, conversationId?: string | null) =>
     request<ChatResponse>('/chat', {

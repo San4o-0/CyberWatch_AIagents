@@ -50,6 +50,7 @@ async function submit(): Promise<void> {
 }
 
 const providers = ref<OAuthProviderInfo[]>([])
+const demoEnabled = ref(false)
 
 function startOAuth(provider: string): void {
   loading.value = true
@@ -80,7 +81,9 @@ async function completeOAuth(): Promise<void> {
 onMounted(async () => {
   await completeOAuth()
   try {
-    providers.value = (await api.oauthProviders()).providers
+    const options = await api.authOptions()
+    providers.value = options.providers
+    demoEnabled.value = options.demo_enabled
   } catch {
     providers.value = []
   }
@@ -154,7 +157,7 @@ async function useDemo(): Promise<void> {
         </button>
       </div>
 
-      <div class="demo-box">
+      <div v-if="demoEnabled" class="demo-box">
         <strong>Демо-акаунт</strong>
         <span>demo@cyberwatch.com / CyberWatch2026!</span>
         <button class="secondary-button" type="button" :disabled="loading" @click="useDemo">

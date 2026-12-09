@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -7,6 +9,7 @@ from app.config import settings
 from app.db.models import User
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
 from app.services.auth import create_access_token, hash_password, verify_password
+from app.services.oauth import configured_providers
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -46,7 +49,8 @@ async def register(payload: RegisterRequest, session: DbSession) -> TokenRespons
 @router.post("/login")
 async def login(payload: LoginRequest, session: DbSession) -> TokenResponse:
     email = str(payload.email).strip().lower()
-    user = await session.scalar(select(User).where(User.email == email))
+    demo_blocked = not settings.demo_enabled and email == settings.demo_email.strip().lower()
+    user = None if demo_blocked else await session.scalar(select(User).where(User.email == email))
     if (
         user is None
         or not user.password_hash
@@ -68,3 +72,14 @@ async def logout() -> None:
 @router.get("/me")
 async def me(user: CurrentUser) -> UserOut:
     return UserOut.model_validate(user)
+
+
+@router.get("/options")
+async def options() -> dict[str, Any]:
+    return {
+        "providers": [
+            {"id": provider.name, "title": provider.title}
+            for provider in configured_providers().values()
+        ],
+        "demo_enabled": settings.demo_enabled,
+    }

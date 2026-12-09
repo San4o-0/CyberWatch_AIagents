@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_SECRET_KEY = "change-me-please-use-a-long-random-secret-at-least-32-chars"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -10,11 +12,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://cyberwatch:cyberwatch@localhost:5432/cyberwatch"
     database_echo: bool = False
-    secret_key: str = "change-me-please-use-a-long-random-secret-at-least-32-chars"
+    secret_key: str = DEFAULT_SECRET_KEY
 
     access_token_ttl_minutes: int = 60 * 24
     jwt_algorithm: str = "HS256"
 
+    demo_enabled: bool = True
     demo_email: str = "demo@cyberwatch.com"
     demo_password: str = "CyberWatch2026!"
 
@@ -56,6 +59,23 @@ class Settings(BaseSettings):
     @property
     def model_enabled(self) -> bool:
         return bool(self.openai_api_key and self.openai_model)
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+
+def production_problems(config: Settings) -> list[str]:
+    if not config.is_production:
+        return []
+    problems: list[str] = []
+    if config.secret_key == DEFAULT_SECRET_KEY or len(config.secret_key) < 32:
+        problems.append("SECRET_KEY має бути випадковим рядком щонайменше з 32 символів")
+    if config.demo_enabled:
+        problems.append("DEMO_ENABLED має бути false: пароль демо-акаунта відомий усім")
+    if not config.public_base_url.startswith("https://"):
+        problems.append("PUBLIC_BASE_URL має починатися з https://")
+    return problems
 
 
 settings = Settings()
