@@ -8,21 +8,17 @@ import pytest
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
+from app.agent.registry import TOOLS
+from app.mcp_client.client import SERVER_MODULES
+
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
-SERVERS = {
-    "virustotal": (
-        "mcp_servers.virustotal.server",
-        {"vt_url_report", "vt_domain_report", "vt_submit_url"},
-    ),
-    "urlscan": (
-        "mcp_servers.urlscan.server",
-        {"urlscan_search", "urlscan_submit", "urlscan_result"},
-    ),
-    "hibp": ("mcp_servers.hibp.server", {"hibp_breaches"}),
-    "domain": ("mcp_servers.domain.server", {"domain_rdap", "domain_dns", "domain_txt"}),
-    "username": ("mcp_servers.username.server", {"username_search"}),
-}
+
+def _expected_tools(server: str) -> set[str]:
+    return {name for name, spec in TOOLS.items() if spec.server == server}
+
+
+SERVERS = {name: (module, _expected_tools(name)) for name, module in SERVER_MODULES.items()}
 
 
 @pytest.mark.mcp_live
