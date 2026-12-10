@@ -4,6 +4,9 @@
 - **Дата:** 4 грудня 2026
 - **Репозиторій:** `San4o-0/CyberWatch_AIagents`
 - **Стан:** MVP M1–M10 реалізовано; офлайн-тести й eval-гейт проходять.
+- **Примітка:** це історичний звіт станом на 2026-12-04. Актуальні зміни після нього
+  (нікнейми, глибока перевірка файлів, analyzer, Triage, live-eval) — у
+  [README](../README.md), [CHANGELOG](../CHANGELOG.md) і [RELEASE-NOTES](RELEASE-NOTES.md).
 
 ---
 
@@ -79,14 +82,16 @@ risk_score, untrusted-тексти.
 
 ### 3.3. MCP-сервери та клієнт
 
-Реалізовано чотири stdio-сервери:
+Реалізовано шість stdio-серверів:
 
 | Сервер | Інструменти |
 |---|---|
-| `virustotal-mcp` | `vt_url_report`, `vt_domain_report`, `vt_submit_url` |
+| `virustotal-mcp` | `vt_url_report`, `vt_domain_report`, `vt_file_report`, `vt_upload_file`, `vt_analysis`, `vt_submit_url` |
 | `urlscan-mcp` | `urlscan_search`, `urlscan_submit`, `urlscan_result` |
 | `hibp-mcp` | `hibp_breaches` |
-| `domain-mcp` | `domain_rdap`, `domain_dns` |
+| `domain-mcp` | `domain_rdap`, `domain_dns`, `domain_txt` |
+| `username-mcp` | `username_search` |
+| `triage-mcp` | `triage_submit`, `triage_status`, `triage_report` |
 
 Спільні вимоги:
 

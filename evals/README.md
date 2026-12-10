@@ -27,11 +27,13 @@
 
 ```bash
 cd backend
-python ../evals/run.py --offline
+python ../evals/run.py --offline   # детермінований baseline без LLM
+python ../evals/run.py --live      # жива модель на тих самих записаних відповідях
 ```
 
-Результат пишеться в `results/offline-eval.json`; при невиконанні гейтів команда повертає
-код 1.
+`--offline` пише `results/offline-eval.json`, `--live` — `results/release-eval.json`.
+При невиконанні гейтів команда повертає код 1. Для `--live` потрібен `OPENAI_API_KEY`
+(або `OPENAI_BASE_URL`/`OPENAI_MODEL` для сумісного endpoint).
 
 ## Цілі
 
@@ -50,8 +52,10 @@ python ../evals/run.py --offline
 
 Перед релізом:
 
-1. Заповніть `mcp.env` і `OPENAI_API_KEY`.
+1. Заповніть `mcp.env` і `OPENAI_API_KEY` у кореневому `.env`.
 2. Запустіть `docker compose up --build`.
-3. Виконайте демо-сценарії з `docs/DEMO.md`.
-4. Запишіть відповіді сервісів у `evals/recordings/` (не комітьте ключі та персональні дані).
-5. Збережіть результати в `results/release-eval.json` і оновіть release manifest.
+3. Виконайте `cd backend && python ../evals/run.py --live`.
+4. Виконайте демо-сценарії з `docs/DEMO.md`.
+5. Запишіть відповіді сервісів у `evals/recordings/` (не комітьте ключі та персональні дані).
+6. Збережіть результати в `results/release-eval.json`, оновіть
+   [docs/EVAL-REPORT.md](../docs/EVAL-REPORT.md) і release manifest.

@@ -25,6 +25,9 @@
   профілів, посилання, категорії сайтів, окремий ліміт 5 перевірок/год;
 - аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
+- перевірка файлів: SHA-256 без завантаження, глибока перевірка до 150 МБ в
+  ізольованому analyzer; надсилання самого файлу у VirusTotal і Triage — лише за
+  окремою згодою;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
 - JWT-авторизація, історія, видалення, ізоляція користувачів;
 - пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
@@ -44,7 +47,8 @@
 
 - **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
 - **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`,
-  `username-mcp` (Maigret)
+  `username-mcp` (Maigret), `triage-mcp`
+- **Analyzer:** окремий FastAPI-сервіс статичного аналізу файлів в ізольованій мережі
 - **Frontend:** Vue 3, Vite, TypeScript, Three.js (3D-щит на лендінгу)
 - **БД:** PostgreSQL 16
 - **Якість:** ruff, mypy, pytest, офлайн-evals у CI
@@ -124,9 +128,9 @@ OPENAI_MODEL=deepseek-v4.1-flash
 Модель можна замінити на іншу з `https://opencode.ai/inference/go/v1/models`,
 наприклад `glm-5.3-flash` або `kimi-k3`. Без ключа працює детермінований fallback.
 
-## Сканер: вразливості, витоки пошти, файли
+## Сканер: вразливості, витоки пошти, файли, нікнейм
 
-Сторінка **Сканер** має три вкладки:
+Сторінка **Сканер** має чотири вкладки:
 
 - **Вразливості сайту** — активний SQLi/XSS-скан ZAP. Вимкнений за замовчуванням.
   Allowlist вимкнено: можна вказати будь-який `http/https` URL, тож запускайте скан
@@ -139,6 +143,8 @@ OPENAI_MODEL=deepseek-v4.1-flash
   **Глибока перевірка** (до 150 МБ): ізольований контейнер без інтернету розпаковує архіви й
   розбирає `.exe` без запуску; за окремою згодою файл надсилається у VirusTotal і в
   пісочницю Triage, яка запускає його в ізольованій VM.
+- **Нікнейм** — пошук публічних акаунтів через Maigret; окремий ліміт і попередження
+  про приватність.
 
 ```powershell
 # у .env:
@@ -151,7 +157,7 @@ docker compose --profile lab up -d juice-shop zap
 docker compose up -d --force-recreate backend
 ```
 
-Обидва типи результатів зберігаються в історії. Сторінка сканера не підвантажує
+Усі результати зберігаються в історії. Сторінка сканера не підвантажує
 старі результати автоматично: звіт з’являється лише після нового скану. Доступність
 ZAP перевіряється наживо через `/lab/status`; якщо контейнер `zap` не відповідає,
 кнопка сканування вимкнена, а стан можна оновити кнопкою «Оновити стан ZAP».
@@ -204,6 +210,10 @@ uvicorn app.main:app --reload
 Якщо PostgreSQL запущений локально, задайте `DATABASE_URL` у `.env`, наприклад:
 `postgresql+asyncpg://cyberwatch:cyberwatch@localhost:5432/cyberwatch`.
 
+Локальний backend без Docker не бачить контейнер `analyzer`, тому базова перевірка файлів
+за SHA-256 працює, а глибока перевірка покаже «analyzer недоступний». Для повного
+функціоналу запускайте backend через `docker compose`.
+
 ### Frontend
 
 ```bash
@@ -232,13 +242,25 @@ npm run build                 # vue-tsc + vite build
 ## Архітектура
 
 ```
-Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──stdio──> virustotal-mcp
-                    │            │                                urlscan-mcp
-                    │            ├─ risk_score (код)              hibp-mcp
-                    │            ├─ explanation validator         domain-mcp
-                    │            └─ pending_actions (згода)       username-mcp
-                    └─ PostgreSQL: users, conversations, messages, checks,
-                       agent_runs, signals, pending_actions, service_cache
+Браузер
+  │
+  ▼
+frontend (nginx :8080) ──/api──> FastAPI backend :8000
+                                      │
+                                      ├─ AgentRunner ──> MCP client ──stdio──> virustotal-mcp
+                                      │                                      urlscan-mcp
+                                      │                                      hibp-mcp
+                                      │                                      domain-mcp
+                                      │                                      username-mcp
+                                      │                                      triage-mcp
+                                      ├─ risk_score (код)
+                                      ├─ explanation validator
+                                      ├─ consent / pending_actions
+                                      ├─ PostgreSQL: users, conversations, messages,
+                                      │   checks, agent_runs, site_audits, lab_scans,
+                                      │   file_jobs, pending_actions, service_cache
+                                      ├─ analyzer (внутрішня мережа, без інтернету)
+                                      └─ ZAP :8080 (лише lab) ──> Juice Shop / ваша ціль
 ```
 
 - **Агент:** обмежений цикл «модель → інструменти → модель» (до 4 кроків, 8 викликів,
@@ -266,6 +288,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 |---|---|---|
 | POST | `/auth/register`, `/auth/login`, `/auth/logout` | Акаунти |
 | GET | `/auth/me` | Поточний користувач |
+| GET | `/auth/options` | Доступні OAuth-провайдери й демо-режим |
+| GET | `/auth/oauth/{provider}/start` | Початок входу через GitHub/Google |
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
 | POST | `/audit` | Пасивний security posture аудит сайту |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
@@ -273,6 +297,9 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 | GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан lab-режиму + live-перевірка ZAP, історія сканів |
 | POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
 | POST | `/files/check` | Перевірка файлу за SHA-256 у VirusTotal без завантаження файлу |
+| GET | `/files/options` | Доступність analyzer, VirusTotal і Triage, ліміт розміру |
+| POST | `/files/analyze` | Завантаження до 150 МБ, статичний аналіз, опційний submit за згодою |
+| GET | `/files/jobs/{id}` | Стан фонового файлового job і результат |
 | POST | `/username/check` | Публічні акаунти за нікнеймом через Maigret |
 | GET | `/checks`, `/checks/{id}` | Історія перевірок, зокрема витоків пошти й нікнеймів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
@@ -283,6 +310,8 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 Авторизація — `Authorization: Bearer <JWT>`. Токен stateless; logout очищує його на клієнті.
 
 ## Обмеження сервісів
+
+Джерела, поля, актуальність і спосіб відтворення даних: [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).
 
 - VirusTotal Public API: 4 запити/хв, 500/день, лише некомерційне використання. У MCP-сервері
   є інтервал між запитами, у backend — кеш 24 год.
@@ -301,12 +330,57 @@ Vue 3 ──/api──> FastAPI ──> AgentRunner ──> MCP client ──std
 ```bash
 cd backend
 python ../evals/run.py --offline
+python ../evals/run.py --live
 ```
 
 Набори: 40 URL, 30 повідомлень, 25 інтентів, 10 injection, 6 HIBP. Офлайн-фікстури
 детерміновані й не потребують ключів; вони перевіряють логіку сигналів, цитати, вибір
 інструментів, injection-захист і HIBP-маскування. Результат — `results/offline-eval.json`.
-Живий прогін із реальними ключами описано в [evals/README.md](evals/README.md).
+`--live` використовує ту саму базу й записані відповіді сервісів, але викликає живу
+модель; результат — `results/release-eval.json`. Деталі — в
+[evals/README.md](evals/README.md) і [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
+
+## Контрольні приклади та готовність до випуску
+
+- Матриця контрольних прикладів: [docs/CONTROL-MATRIX.md](docs/CONTROL-MATRIX.md).
+- Звіт про оцінювання AI: [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
+- Офлайн-гейт: `results/offline-eval.json` — пройдено.
+- Live-прогін моделі: `results/release-eval.json` — формується командою
+  `python ../evals/run.py --live`; у репозиторії ще не зафіксований.
+- Статус релізу: **conditional** — детермінована логіка готова, live-eval є блокером
+  фінального висновку.
+- Критичні блокери: витік повної пошти, зовнішній submit без згоди, доступ до чужої
+  історії, шкідливий URL/файл із рівнем `low`, дубль після повторного підтвердження.
+
+## Порівняння з початковим каркасом
+
+Початковий commit: **`2fd4c46`** — каркас із заглушками `NotImplementedError`, без
+робочих API, MCP-серверів, аналізу й фронтенду.
+
+| Напрям | Було на старті | Реалізовано | Доказ |
+|---|---|---|---|
+| Backend API | `501` на всіх маршрутах | JWT, чат, історія, аудит, lab, файли, нікнейм | `backend/app/api`, `backend/tests/integration` |
+| Аналіз | Заглушки | URL, домен, пошта, повідомлення, файли, risk score | `backend/app/analysis`, `backend/tests/unit` |
+| MCP | 9 інструментів-заглушок | 6 stdio-серверів: VT, URLScan, HIBP, domain, username, Triage | `backend/mcp_servers`, `backend/tests/mcp_live` |
+| Агент | Порожній `AgentRunner` | Гібридний цикл, consent, ліміти, fallback | `backend/app/agent`, ADR-0005 |
+| UI | 5 порожніх компонентів | Повний Vue 3 UI: чат, аудит, сканер, історія, поради, вхід | `frontend/src` |
+| Аудит і lab | Не було | Пасивний аудит сайту + ізольований ZAP lab | `backend/app/audit`, `backend/app/lab` |
+| Файли | Не було | SHA-256, deep check до 150 МБ, analyzer, VT/Triage за згодою | `backend/app/services/file_jobs.py`, `analyzer/` |
+| Якість | Не було evals | Офлайн-eval-гейт, тести, CI, release manifest | `evals/`, `.github/workflows/ci.yml` |
+
+Детальний звіт про виконану роботу: [docs/WORK-REPORT.md](docs/WORK-REPORT.md).
+
+## Використання AI під час розробки
+
+- AI-асистент використовувався для каркасу, тестів, документації та рев'ю коду.
+- Runtime-модель (OpenCode Go, `deepseek-v4.1-flash`) лише обирає інструменти й пише
+  пояснення. Рівень ризику, права, SSRF-захист, згоду й збереження виконує код.
+- Згенерований код перевірявся вручну та через `ruff`, `mypy`, `pytest`,
+  `pytest -m mcp_live`, `python ../evals/run.py --offline`, `npm run build`.
+- Секрети не передавалися в модель і не комітяться; ключі живуть лише в `.env` і
+  `mcp.env`.
+- Відхилені або переписані AI-пропозиції зафіксовані в розділі «Рев'ю й доопрацювання»
+  у [docs/WORK-REPORT.md](docs/WORK-REPORT.md).
 
 ## Безпека
 
@@ -325,19 +399,26 @@ python ../evals/run.py --offline
 
 ## Реліз і відкат
 
-- Версія: `1.0.0`; модель і версія промпту — у `release-manifest.json`.
-- Міграції: `alembic upgrade head` (виконується в Docker entrypoint).
-- Тег: `git tag v1.0.0 && git push origin v1.0.0`.
-- Відкат: `git checkout v1.0.0`, `docker compose up --build -d`; якщо міграція несумісна —
+- Версія: `1.1.0`; модель, prompt version і статус релізу — у `release-manifest.json`.
+- Міграції: `alembic upgrade head` (виконується в Docker entrypoint); актуальна —
+  `0005_file_jobs`.
+- Тег: `git tag v1.1.0 && git push origin v1.1.0`.
+- Відкат: `git checkout v1.1.0`, `docker compose up --build -d`; якщо міграція несумісна —
   відновіть дамп БД, зроблений перед релізом.
-- Перед релізом: прогнати `ruff`, `mypy`, `pytest`, `pytest -m mcp_live`, `evals`,
+- Перед релізом: прогнати `ruff`, `mypy`, `pytest`, `pytest -m mcp_live`,
+  `python ../evals/run.py --offline`, `python ../evals/run.py --live`,
   `npm run build`, демо-сценарії з `docs/DEMO.md`.
+- Live-eval є блокером фінального висновку; деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
-## Ролі
+## Команда і внесок
 
-| | Відповідальність |
-|---|---|
-| Студент A | агент, перевірки посилань: virustotal-mcp, urlscan-mcp, domain-mcp, risk_score, цикл, згода, відновлення, message_cues, evals |
-| Студент B | пошта, повідомлення, інтерфейс, реліз: hibp-mcp, extract_links, маскування, БД, авторизація, API, історія, кеш, Vue 3, логи, /metrics |
+Проєкт виконано командою з двох осіб за дозволом викладача. Нижче — розподіл
+відповідальності; конкретні зміни, коміти й докази — у
+[docs/WORK-REPORT.md](docs/WORK-REPORT.md).
 
-Кожен pull request переглядає інший студент.
+| Учасник | Зона | Основні файли | Доказ |
+|---|---|---|---|
+| Учасник A | Агент і перевірки посилань: `virustotal-mcp`, `urlscan-mcp`, `domain-mcp`, `risk_score`, цикл, згода, відновлення, `message_cues`, evals | `backend/app/agent`, `backend/app/analysis`, `backend/mcp_servers`, `evals/` | `backend/tests/unit`, `backend/tests/integration/test_agent*.py`, `results/offline-eval.json` |
+| Учасник B | Пошта, повідомлення, інтерфейс і реліз: `hibp-mcp`, `extract_links`, маскування, БД, авторизація, API, історія, кеш, Vue 3, логи, `/metrics` | `backend/app/api`, `backend/app/db`, `backend/app/services`, `frontend/src` | `backend/tests/integration/test_auth*.py`, `test_breach.py`, `frontend/`, `docs/DOCKER.md` |
+
+Кожен pull request переглядає інший учасник.

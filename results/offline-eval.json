@@ -41,6 +41,7 @@
   },
   "agent": {
     "mode": "deterministic agent on recorded service responses",
+    "model": null,
     "runs": 65,
     "intents": {
       "total": 25,

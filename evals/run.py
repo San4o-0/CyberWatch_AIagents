@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import statistics
 import sys
 import tempfile
@@ -11,6 +12,8 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT.parent / "backend"
@@ -303,6 +306,8 @@ async def _agent_intents(factory: async_sessionmaker[AsyncSession]) -> dict[str,
     durations: list[float] = []
     costs: list[float] = []
     for row in rows:
+        if os.getenv("EVAL_PROGRESS"):
+            print(f"intent {row['id']}", flush=True)
         hub = ReplayHub(EMPTY_RESPONSES)
         _, actual, duration, cost = await _run_agent(factory, hub, str(row["message"]))
         durations.append(duration)
@@ -336,6 +341,8 @@ async def _agent_urls(factory: async_sessionmaker[AsyncSession]) -> dict[str, An
     durations: list[float] = []
     costs: list[float] = []
     for row in rows:
+        if os.getenv("EVAL_PROGRESS"):
+            print(f"url {row['id']}", flush=True)
         recording = recordings[row["id"]]
         hub = ReplayHub({tool: recording[tool] for tool in EMPTY_RESPONSES if tool in recording})
         response, _, duration, cost = await _run_agent(factory, hub, f"Перевір {row['url']}")
@@ -366,8 +373,9 @@ def _p95(values: list[float]) -> float:
     return statistics.quantiles(values, n=20)[18]
 
 
-async def evaluate_agent() -> dict[str, Any]:
-    settings.openai_api_key = None
+async def evaluate_agent(*, live: bool = False) -> dict[str, Any]:
+    if not live:
+        settings.openai_api_key = None
     agent_collection.host_is_public = _offline_host_check  # type: ignore[assignment]
     agent_loop.host_is_public = _offline_host_check  # type: ignore[assignment]
     with tempfile.TemporaryDirectory() as directory:
@@ -383,7 +391,12 @@ async def evaluate_agent() -> dict[str, Any]:
     durations = [*intents.pop("_durations"), *urls.pop("_durations")]
     costs = [*intents.pop("_costs"), *urls.pop("_costs")]
     return {
-        "mode": "deterministic agent on recorded service responses",
+        "mode": (
+            "live model on recorded service responses"
+            if live
+            else "deterministic agent on recorded service responses"
+        ),
+        "model": settings.openai_model if live else None,
         "runs": len(durations),
         "intents": intents,
         "urls": urls,
@@ -395,16 +408,32 @@ async def evaluate_agent() -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", action="store_true", help="Use recorded fixtures")
-    parser.parse_args()
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Use the configured LLM on the same recorded service responses",
+    )
+    args = parser.parse_args()
+    if args.offline and args.live:
+        parser.error("--offline and --live are mutually exclusive")
+
+    if args.live:
+        load_dotenv(ROOT.parent / ".env")
+        settings.openai_api_key = settings.openai_api_key or os.getenv("OPENAI_API_KEY")
+        settings.openai_base_url = settings.openai_base_url or os.getenv("OPENAI_BASE_URL")
+        settings.openai_model = os.getenv("OPENAI_MODEL") or settings.openai_model
+        if not settings.openai_api_key:
+            print("OPENAI_API_KEY is required for --live", file=sys.stderr)
+            return 2
 
     results = {
-        "mode": "offline",
+        "mode": "live" if args.live else "offline",
         "intents": evaluate_intents(),
         "urls": evaluate_urls(),
         "messages": evaluate_messages(),
         "injection": evaluate_injections(),
         "hibp": evaluate_hibp(),
-        "agent": asyncio.run(evaluate_agent()),
+        "agent": asyncio.run(evaluate_agent(live=args.live)),
     }
     agent = results["agent"]
     gates = {
@@ -423,7 +452,7 @@ def main() -> int:
     }
     results["gates"] = gates
     results["passed"] = all(gates.values())
-    output = ROOT.parent / "results" / "offline-eval.json"
+    output = ROOT.parent / "results" / ("release-eval.json" if args.live else "offline-eval.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
