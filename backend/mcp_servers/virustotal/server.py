@@ -7,6 +7,7 @@ import os
 import re
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
 
@@ -150,7 +151,19 @@ async def vt_file_report(sha256: str) -> dict[str, Any]:
 
 _ANALYSIS_ID = re.compile(r"^[A-Za-z0-9=_\-:]{8,200}$")
 DIRECT_UPLOAD_BYTES = 32 * 1024 * 1024
-_UPLOAD_HOST = "https://www.virustotal.com/"
+_UPLOAD_DOMAIN = "virustotal.com"
+
+
+def _is_upload_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    parts = urlsplit(value)
+    host = (parts.hostname or "").lower()
+    return (
+        parts.scheme == "https"
+        and not parts.username
+        and (host == _UPLOAD_DOMAIN or host.endswith(f".{_UPLOAD_DOMAIN}"))
+    )
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -178,11 +191,11 @@ async def vt_upload_file(path: str, file_name: str) -> dict[str, Any]:
             await RATE_LIMITER.wait()
             issued = await fetch_json("GET", f"{BASE_URL}/files/upload_url", headers=headers)
             candidate = issued.get("data") if isinstance(issued, dict) else None
-            if not isinstance(candidate, str) or not candidate.startswith(_UPLOAD_HOST):
+            if not _is_upload_url(candidate):
                 return error_payload(
                     ToolErrorCode.UNAVAILABLE, "VirusTotal не видав адресу для великого файлу"
                 )
-            upload_url = candidate
+            upload_url = str(candidate)
         await RATE_LIMITER.wait()
         payload = await fetch_json(
             "POST",

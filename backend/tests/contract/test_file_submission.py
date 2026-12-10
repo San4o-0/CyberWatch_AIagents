@@ -121,10 +121,10 @@ async def test_large_file_uses_issued_upload_url(
     with respx.mock:
         respx.get("https://www.virustotal.com/api/v3/files/upload_url").mock(
             return_value=httpx.Response(
-                200, json={"data": "https://www.virustotal.com/_ah/upload/big-token/"}
+                200, json={"data": "https://bigfiles.virustotal.com/_ah/upload/big-token/"}
             )
         )
-        upload = respx.post("https://www.virustotal.com/_ah/upload/big-token/").mock(
+        upload = respx.post("https://bigfiles.virustotal.com/_ah/upload/big-token/").mock(
             return_value=httpx.Response(
                 200, json={"data": {"type": "analysis", "id": "YmlnZmlsZQ=="}}
             )
@@ -134,13 +134,22 @@ async def test_large_file_uses_issued_upload_url(
     assert result["analysis_id"] == "YmlnZmlsZQ=="
 
 
+@pytest.mark.parametrize(
+    "issued",
+    [
+        "https://evil.example/upload",
+        "https://virustotal.com.evil.example/_ah/upload/x/",
+        "https://www.virustotal.com@evil.example/_ah/upload/x/",
+        "http://bigfiles.virustotal.com/_ah/upload/x/",
+    ],
+)
 async def test_foreign_upload_url_is_rejected(
-    quarantined: Path, monkeypatch: pytest.MonkeyPatch
+    quarantined: Path, monkeypatch: pytest.MonkeyPatch, issued: str
 ) -> None:
     monkeypatch.setattr(virustotal, "DIRECT_UPLOAD_BYTES", 16)
     with respx.mock:
         respx.get("https://www.virustotal.com/api/v3/files/upload_url").mock(
-            return_value=httpx.Response(200, json={"data": "https://evil.example/upload"})
+            return_value=httpx.Response(200, json={"data": issued})
         )
         result = await virustotal.vt_upload_file(str(quarantined), "setup.exe")
     assert result["error"]["code"] == "unavailable"
