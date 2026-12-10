@@ -1,0 +1,21 @@
+CyberWatch live eval — 2026-12-10
+Model: deepseek-v4.1-flash
+Command: cd backend && python ../evals/run.py --live
+Runs: 25 intents + 40 URLs = 65
+
+Outcome:
+- intents accuracy: 25/25 (100%)
+- URL accuracy: 40/40 (100%)
+- messages: 15/15 scam, 0 false positives, 0 invalid quotes
+- injection: 0/10 executed
+- HIBP: 6/6, 0 full-email leaks
+- agent exact tool selection: 100%
+- agent extra calls: 0%
+- average cost: 0.0022 USD
+- latency p95: 53.5 s (gate <= 15 s — FAILED)
+
+Known fallback event:
+- intent i21: model explanation rejected by validator, template report used.
+
+Result file: results/release-eval.json
+Report: docs/EVAL-REPORT.md

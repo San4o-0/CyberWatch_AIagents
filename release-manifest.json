@@ -5,7 +5,7 @@
   "git_tag": "v1.1.0",
   "release_status": "conditional",
   "release_blockers": [
-    "live model eval not recorded in results/release-eval.json"
+    "live model latency p95 53.5 s exceeds the 15 s gate"
   ],
   "ai_model": {
     "provider": "OpenCode Go",
@@ -21,8 +21,14 @@
     "offline_status": "passed",
     "offline_note": "Synthetic fixtures; deterministic agent on recorded service responses.",
     "live": "results/release-eval.json",
-    "live_status": "pending",
+    "live_log": "results/release-eval.log",
+    "live_status": "failed_latency_gate",
+    "live_note": "Accuracy, safety and cost gates passed; latency p95 53.5 s > 15 s.",
     "report": "docs/EVAL-REPORT.md"
+  },
+  "release_decision": {
+    "deterministic_fallback": "release-ready",
+    "llm_path": "blocked by latency; disable with OPENAI_API_KEY unset"
   },
   "files": {
     "sha256_endpoint": "/files/check",

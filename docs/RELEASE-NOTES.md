@@ -7,6 +7,8 @@
   VirusTotal і Triage лише за згодою, фонові `file_jobs` з історією.
 - **Оцінювання**: `evals/run.py --live` запускає живу модель на тих самих записаних
   відповідях, що й офлайн-baseline; результат — `results/release-eval.json`.
+  Live-прогін: 100 % accuracy, 0.0022 $/запит, але latency p95 53.5 с > 15 с.
+  LLM-шлях позначений `conditional`; deterministic fallback готовий до випуску.
 - **Документація**: матриця контрольних прикладів і звіт про готовність до випуску.
 
 # Release notes — 2026-12-09

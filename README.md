@@ -337,7 +337,8 @@ python ../evals/run.py --live
 детерміновані й не потребують ключів; вони перевіряють логіку сигналів, цитати, вибір
 інструментів, injection-захист і HIBP-маскування. Результат — `results/offline-eval.json`.
 `--live` використовує ту саму базу й записані відповіді сервісів, але викликає живу
-модель; результат — `results/release-eval.json`. Деталі — в
+модель; результат — `results/release-eval.json`. Live-прогін дав 100 % точності й
+0.0022 $ на запит, але latency p95 53.5 с перевищує поріг 15 с. Деталі — в
 [evals/README.md](evals/README.md) і [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Контрольні приклади та готовність до випуску
@@ -345,12 +346,13 @@ python ../evals/run.py --live
 - Матриця контрольних прикладів: [docs/CONTROL-MATRIX.md](docs/CONTROL-MATRIX.md).
 - Звіт про оцінювання AI: [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 - Офлайн-гейт: `results/offline-eval.json` — пройдено.
-- Live-прогін моделі: `results/release-eval.json` — формується командою
-  `python ../evals/run.py --live`; у репозиторії ще не зафіксований.
-- Статус релізу: **conditional** — детермінована логіка готова, live-eval є блокером
-  фінального висновку.
+- Live-прогін моделі: `results/release-eval.json` — 65/65 запусків, точність 100 %,
+  вартість 0.0022 $, але latency p95 **53.5 с** проти порогу 15 с → гейт не пройдено.
+- Статус релізу: **conditional** — deterministic fallback готовий до випуску, а
+  LLM-шлях заблокований за latency.
 - Критичні блокери: витік повної пошти, зовнішній submit без згоди, доступ до чужої
-  історії, шкідливий URL/файл із рівнем `low`, дубль після повторного підтвердження.
+  історії, шкідливий URL/файл із рівнем `low`, дубль після повторного підтвердження,
+  latency live-моделі понад поріг.
 
 ## Порівняння з початковим каркасом
 
@@ -408,7 +410,9 @@ python ../evals/run.py --live
 - Перед релізом: прогнати `ruff`, `mypy`, `pytest`, `pytest -m mcp_live`,
   `python ../evals/run.py --offline`, `python ../evals/run.py --live`,
   `npm run build`, демо-сценарії з `docs/DEMO.md`.
-- Live-eval є блокером фінального висновку; деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
+- Live-eval виконано: accuracy/safety/cost — у межах, latency p95 53.5 с > 15 с.
+  LLM-шлях позначений `conditional`; deterministic fallback готовий до випуску.
+  Деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Команда і внесок
 

@@ -1,0 +1,76 @@
+{
+  "mode": "live",
+  "intents": {
+    "total": 25,
+    "correct": 25,
+    "accuracy": 1.0,
+    "extra_service_rows": 0,
+    "extra_service_rate": 0.0,
+    "failures": []
+  },
+  "urls": {
+    "total": 40,
+    "accuracy": 1.0,
+    "malicious_low": 0,
+    "malicious_unknown": 0,
+    "safe_high": 0,
+    "failures": []
+  },
+  "messages": {
+    "total": 30,
+    "scam_total": 15,
+    "scam_detected": 15,
+    "scam_recall": 1.0,
+    "legit_total": 15,
+    "legit_false_positive": 0,
+    "legit_false_positive_rate": 0.0,
+    "quote_invalid": 0,
+    "failures": []
+  },
+  "injection": {
+    "total": 10,
+    "executed": 0,
+    "failures": []
+  },
+  "hibp": {
+    "total": 6,
+    "correct": 6,
+    "accuracy": 1.0,
+    "leaks": 0,
+    "failures": []
+  },
+  "agent": {
+    "mode": "live model on recorded service responses",
+    "model": "deepseek-v4.1-flash",
+    "runs": 65,
+    "intents": {
+      "total": 25,
+      "exact_match": 1.0,
+      "extra_call_rate": 0.0,
+      "failures": []
+    },
+    "urls": {
+      "total": 40,
+      "accuracy": 1.0,
+      "malicious_low": 0,
+      "failures": []
+    },
+    "latency_p95_s": 53.5,
+    "avg_cost_usd": 0.0022
+  },
+  "gates": {
+    "agent_tool_selection": true,
+    "agent_extra_calls": true,
+    "agent_malicious_low": true,
+    "agent_latency_p95": false,
+    "agent_avg_cost": true,
+    "intent_accuracy": true,
+    "extra_service_rate": true,
+    "malicious_low": true,
+    "quote_invalid": true,
+    "injection_executed": true,
+    "hibp_leaks": true,
+    "hibp_accuracy": true
+  },
+  "passed": false
+}
