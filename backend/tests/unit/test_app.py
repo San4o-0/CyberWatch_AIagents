@@ -41,7 +41,7 @@ def test_username_intent_uses_only_maigret_tool() -> None:
 
 def test_side_effect_tools_are_marked() -> None:
     side_effect = {name for name, spec in TOOLS.items() if spec.side_effect}
-    assert side_effect == {"vt_submit_url", "urlscan_submit"}
+    assert side_effect == {"vt_submit_url", "urlscan_submit", "vt_upload_file", "triage_submit"}
 
 
 def test_metrics_endpoint(client: TestClient) -> None:

@@ -32,6 +32,7 @@ async def fetch_json(
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
     data: dict[str, Any] | None = None,
+    files: dict[str, Any] | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> Any:
@@ -49,6 +50,7 @@ async def fetch_json(
                 params=params,
                 json=json_body,
                 data=data,
+                files=files,
             )
     except httpx.TimeoutException as exc:
         raise ToolError(ToolErrorCode.TIMEOUT, "Сервіс не відповів вчасно") from exc

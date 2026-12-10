@@ -66,6 +66,31 @@ _SUBMIT_URLSCAN_SCHEMA: dict[str, Any] = {
 }
 
 
+_EMPTY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": False,
+}
+_QUARANTINE_FILE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 512},
+        "file_name": {"type": "string", "minLength": 1, "maxLength": 255},
+    },
+    "required": ["path", "file_name"],
+    "additionalProperties": False,
+}
+
+
+def _ID_SCHEMA(field_name: str) -> dict[str, Any]:  # noqa: N802
+    return {
+        "type": "object",
+        "properties": {field_name: {"type": "string", "minLength": 1, "maxLength": 200}},
+        "required": [field_name],
+        "additionalProperties": False,
+    }
+
+
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -96,6 +121,39 @@ TOOLS: dict[str, ToolSpec] = {
                 "required": ["sha256"],
                 "additionalProperties": False,
             },
+        ),
+        ToolSpec("vt_configured", "virustotal", "Чи налаштовано ключ VirusTotal.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "vt_upload_file",
+            "virustotal",
+            "Надсилає файл з карантину у VirusTotal. Побічний ефект: файл стає доступним "
+            "VirusTotal. Лише після згоди користувача.",
+            _QUARANTINE_FILE_SCHEMA,
+            side_effect=True,
+        ),
+        ToolSpec(
+            "vt_analysis",
+            "virustotal",
+            "Стан аналізу надісланого файлу у VirusTotal.",
+            _ID_SCHEMA("analysis_id"),
+        ),
+        ToolSpec("triage_configured", "triage", "Чи налаштовано ключ Triage.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "triage_submit",
+            "triage",
+            "Надсилає файл з карантину в пісочницю Triage. Побічний ефект: файл запускають "
+            "у VM Triage. Лише після згоди користувача.",
+            _QUARANTINE_FILE_SCHEMA,
+            side_effect=True,
+        ),
+        ToolSpec(
+            "triage_status", "triage", "Стан аналізу в пісочниці Triage.", _ID_SCHEMA("sample_id")
+        ),
+        ToolSpec(
+            "triage_report",
+            "triage",
+            "Підсумок поведінки файлу в пісочниці Triage.",
+            _ID_SCHEMA("sample_id"),
         ),
         ToolSpec(
             "vt_submit_url",

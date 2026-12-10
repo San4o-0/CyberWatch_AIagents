@@ -22,6 +22,7 @@ SERVER_MODULES: dict[str, str] = {
     "hibp": "mcp_servers.hibp.server",
     "domain": "mcp_servers.domain.server",
     "username": "mcp_servers.username.server",
+    "triage": "mcp_servers.triage.server",
 }
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]

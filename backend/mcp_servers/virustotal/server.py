@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from mcp.server import MCPServer
 from mcp_servers.common.env import load_api_key
 from mcp_servers.common.errors import ToolError, ToolErrorCode, error_payload
 from mcp_servers.common.http import fetch_json
+from mcp_servers.common.quarantine import neutral_name, read_quarantined
 from mcp_servers.common.rate_limit import AsyncRateLimiter
 from mcp_servers.common.validation import normalize_domain, normalize_url
 
@@ -142,6 +144,85 @@ async def vt_file_report(sha256: str) -> dict[str, Any]:
         "first_submission_date": _iso(attributes.get("first_submission_date")),
         "last_analysis_date": _iso(attributes.get("last_analysis_date")),
         "permalink": f"https://www.virustotal.com/gui/file/{digest}",
+    }
+
+
+_ANALYSIS_ID = re.compile(r"^[A-Za-z0-9=_\-:]{8,200}$")
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+@mcp.tool()
+async def vt_configured() -> dict[str, Any]:
+    """Чи налаштовано ключ VirusTotal."""
+    return {"configured": bool(load_api_key("VIRUSTOTAL_API_KEY"))}
+
+
+@mcp.tool()
+async def vt_upload_file(path: str, file_name: str) -> dict[str, Any]:
+    """Надсилає файл з карантину у VirusTotal. Побічний ефект: файл стає доступним VirusTotal."""
+    try:
+        content = read_quarantined(path)
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json(
+            "POST",
+            f"{BASE_URL}/files",
+            headers=headers,
+            files={"file": (neutral_name(file_name), content)},
+            timeout_s=120,
+        )
+    except ToolError as exc:
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    data = payload.get("data") if isinstance(payload, dict) else None
+    analysis_id = data.get("id") if isinstance(data, dict) else None
+    if not isinstance(analysis_id, str) or not analysis_id:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal не прийняв файл")
+    return {
+        "submitted": True,
+        "analysis_id": analysis_id,
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+
+
+@mcp.tool()
+async def vt_analysis(analysis_id: str) -> dict[str, Any]:
+    """Стан аналізу надісланого файлу у VirusTotal: черга, триває або результат."""
+    if not _ANALYSIS_ID.match(analysis_id):
+        return error_payload(ToolErrorCode.INVALID_INPUT, "Некоректний ідентифікатор аналізу")
+    try:
+        headers = _headers()
+        await RATE_LIMITER.wait()
+        payload = await fetch_json("GET", f"{BASE_URL}/analyses/{analysis_id}", headers=headers)
+    except ToolError as exc:
+        return _error(exc)
+    except Exception:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal тимчасово недоступний")
+
+    body = _as_dict(payload)
+    attributes = _as_dict(_as_dict(body.get("data")).get("attributes"))
+    if not attributes:
+        return error_payload(ToolErrorCode.UNAVAILABLE, "VirusTotal повернув неочікувану відповідь")
+    stats = _as_dict(attributes.get("stats"))
+    file_info = _as_dict(_as_dict(body.get("meta")).get("file_info"))
+    status = str(attributes.get("status") or "queued")
+    return {
+        "status": status,
+        "completed": status == "completed",
+        "malicious": int(stats.get("malicious", 0)),
+        "suspicious": int(stats.get("suspicious", 0)),
+        "harmless": int(stats.get("harmless", 0)),
+        "undetected": int(stats.get("undetected", 0)),
+        "sha256": file_info.get("sha256"),
     }
 
 
