@@ -5,11 +5,12 @@ import io
 import tarfile
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pefile
 
-MAX_INPUT_BYTES = 32 * 1024 * 1024
+MAX_INPUT_BYTES = 150 * 1024 * 1024
 MAX_MEMBERS = 200
 MAX_REPORTED_MEMBERS = 50
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
@@ -86,9 +87,13 @@ def categorize_imports(imports: set[str]) -> dict[str, list[str]]:
     }
 
 
-def analyze_pe(data: bytes) -> dict[str, Any]:
+def analyze_pe(data: bytes | None = None, *, path: Path | None = None) -> dict[str, Any]:
     try:
-        pe = pefile.PE(data=data, fast_load=True)
+        pe = (
+            pefile.PE(data=data, fast_load=True)
+            if data is not None
+            else pefile.PE(name=str(path), fast_load=True)
+        )
         pe.parse_data_directories(
             directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]]
         )
@@ -174,7 +179,7 @@ def _member_entry(name: str, data: bytes, depth: int, budget: _Budget) -> dict[s
     return entry
 
 
-def _extract_zip(data: bytes, depth: int, budget: _Budget) -> dict[str, Any]:
+def _extract_zip(source: bytes | Path, depth: int, budget: _Budget) -> dict[str, Any]:
     result: dict[str, Any] = {
         "format": "zip",
         "encrypted": False,
@@ -183,7 +188,7 @@ def _extract_zip(data: bytes, depth: int, budget: _Budget) -> dict[str, Any]:
         "errors": [],
     }
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
+        archive = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
     except (zipfile.BadZipFile, ValueError) as exc:
         result["errors"].append(f"bad_zip: {type(exc).__name__}")
         return result
@@ -261,9 +266,12 @@ def _tar_members(archive: tarfile.TarFile, depth: int, budget: _Budget) -> dict[
     return result
 
 
-def _extract_tar(data: bytes, depth: int, budget: _Budget) -> dict[str, Any]:
+def _extract_tar(source: bytes | Path, depth: int, budget: _Budget) -> dict[str, Any]:
     try:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+        target: dict[str, Any] = (
+            {"fileobj": io.BytesIO(source)} if isinstance(source, bytes) else {"name": source}
+        )
+        with tarfile.open(mode="r:*", **target) as archive:
             return _tar_members(archive, depth, budget)
     except (tarfile.TarError, EOFError, OSError) as exc:
         return {
@@ -295,6 +303,38 @@ def analyze_bytes(data: bytes) -> dict[str, Any]:
     elif _is_zip(data) or _is_tar(data):
         budget = _Budget()
         archive = _extract(data, 1, budget)
+        archive["truncated"] = budget.truncated
+        archive["bomb_suspected"] = budget.bomb_suspected
+        report["kind"] = archive["format"]
+        report["archive"] = archive
+    return report
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def analyze_file(path: Path) -> dict[str, Any]:
+    with path.open("rb") as handle:
+        head = handle.read(512)
+    report: dict[str, Any] = {
+        "sha256": _sha256_file(path),
+        "size": path.stat().st_size,
+        "magic": _magic(head),
+        "kind": "other",
+        "pe": None,
+        "archive": None,
+    }
+    if _is_pe(head):
+        report["kind"] = "pe"
+        report["pe"] = analyze_pe(path=path)
+    elif _is_zip(head) or _is_tar(head):
+        budget = _Budget()
+        archive = _extract_zip(path, 1, budget) if _is_zip(head) else _extract_tar(path, 1, budget)
         archive["truncated"] = budget.truncated
         archive["bomb_suspected"] = budget.bomb_suspected
         report["kind"] = archive["format"]

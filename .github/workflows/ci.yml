@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.lock pytest
+      - run: pip install -r requirements.lock pytest httpx
       - run: python -m pytest -q tests
 
   frontend:

@@ -152,3 +152,27 @@ def test_tar_gz_members() -> None:
     report = analyze_bytes(buffer.getvalue())
     assert report["kind"] == "tar"
     assert report["archive"]["members"][0]["name"] == "install.sh"
+
+
+def test_analyze_file_matches_in_memory_analysis(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    pe = make_pe(b".text", b"\x90" * 512)
+    archive = make_zip({"setup.exe": pe, "note.txt": b"hi"})
+    path = tmp_path / "upload.bin"
+    path.write_bytes(archive)
+
+    from analyzer.static import analyze_file
+
+    from_file = analyze_file(path)
+    assert from_file == analyze_bytes(archive)
+    assert from_file["archive"]["members"][0]["pe"]["valid"] is True
+
+
+def test_analyze_file_reads_pe_from_disk(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from analyzer.static import analyze_file
+
+    path = tmp_path / "tool.exe"
+    path.write_bytes(make_pe(b"UPX0", os.urandom(2048)))
+    report = analyze_file(path)
+    assert report["kind"] == "pe"
+    assert report["pe"]["packer_hints"] == ["UPX0"]
+    assert report["size"] == path.stat().st_size
