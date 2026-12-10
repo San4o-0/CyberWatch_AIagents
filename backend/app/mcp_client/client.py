@@ -124,9 +124,10 @@ class McpHub:
                 error_message=f"MCP server {spec.server} is not available",
             )
 
+        limit = TOOL_TIMEOUTS_S.get(tool, settings.tool_timeout_s)
         try:
-            async with asyncio.timeout(TOOL_TIMEOUTS_S.get(tool, settings.tool_timeout_s)):
-                result = await client.call_tool(tool, args)
+            async with asyncio.timeout(limit):
+                result = await client.call_tool(tool, args, read_timeout_seconds=limit + 5)
         except TimeoutError:
             metrics.record_tool_call(tool, False, "timeout")
             return ToolResult(

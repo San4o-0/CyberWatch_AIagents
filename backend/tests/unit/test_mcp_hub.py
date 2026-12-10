@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from app.agent.registry import TOOL_TIMEOUTS_S
 from app.config import settings
 from app.mcp_client.client import McpHub, ToolResult
 
@@ -19,9 +20,13 @@ class FakeClient:
     def __init__(self, result: FakeResult) -> None:
         self.result = result
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.read_timeouts: list[float | None] = []
 
-    async def call_tool(self, tool: str, args: dict[str, Any]) -> FakeResult:
+    async def call_tool(
+        self, tool: str, args: dict[str, Any], read_timeout_seconds: float | None = None
+    ) -> FakeResult:
         self.calls.append((tool, args))
+        self.read_timeouts.append(read_timeout_seconds)
         return self.result
 
 
@@ -75,3 +80,15 @@ async def test_tool_error_flag() -> None:
     result = await hub.call("vt_url_report", {"url": "https://example.com"})
     assert result.ok is False
     assert result.error_code == "unavailable"
+
+
+async def test_slow_tools_get_longer_read_timeout() -> None:
+    hub = McpHub()
+    fake = FakeClient(FakeResult({"analysis_id": "abc"}))
+    hub._clients["virustotal"] = fake  # noqa: SLF001
+    await hub.call("vt_url_report", {"url": "https://example.com"})
+    await hub.call("vt_upload_file", {"path": "/quarantine/a.bin", "file_name": "a.exe"})
+    assert fake.read_timeouts == [
+        settings.tool_timeout_s + 5,
+        TOOL_TIMEOUTS_S["vt_upload_file"] + 5,
+    ]
