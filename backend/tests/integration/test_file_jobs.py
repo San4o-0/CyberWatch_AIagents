@@ -42,7 +42,8 @@ def use(monkeypatch: pytest.MonkeyPatch, responses: dict[str, Any], static: dict
     hub = FakeHub(responses)
     monkeypatch.setattr(files_api, "mcp_hub", hub)
 
-    async def fake_analyzer(data: bytes) -> dict[str, Any] | None:
+    async def fake_analyzer(path: Path) -> dict[str, Any] | None:
+        assert not is_empty(path.parent)
         return static
 
     monkeypatch.setattr(file_jobs, "analyze_with_service", fake_analyzer)
@@ -102,8 +103,8 @@ async def test_sandbox_flow_from_upload_to_verdict(
 
     started = await upload(api_client, headers, send_virustotal="true", send_triage="true")
     assert started["status"] == "running"
-    assert started["virustotal"]["state"] == "queued"
-    assert started["triage"]["state"] == "submitted"
+    assert started["virustotal"]["state"] == "uploading"
+    assert started["triage"]["state"] == "uploading"
     assert seen_in_quarantine == [True, True]
     assert is_empty(quarantine)
 

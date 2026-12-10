@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.agent.collection import Collected, ToolCaller, finish_status, record_source
 from app.agent.explanation import template_report
@@ -18,7 +20,17 @@ from app.enums import CheckKind
 from app.mcp_client.client import mcp_hub
 from app.observability.logging import trace_id_var
 from app.schemas.files import FileCheckRequest, FileCheckResponse, FileJobOut, FileOptions
-from app.services.file_jobs import analyzer_available, create_job, job_out, refresh_job
+from app.services.file_jobs import (
+    analyzer_available,
+    create_job,
+    job_out,
+    needs_submission,
+    quarantine_path,
+    refresh_job,
+    remove_file,
+    save_upload,
+    submit_in_background,
+)
 from app.services.rate_limit import check_file_quota
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -108,6 +120,7 @@ async def file_options(user: CurrentUser) -> FileOptions:
 async def analyze_file(
     user: CurrentUser,
     session: DbSession,
+    background: BackgroundTasks,
     file: Annotated[UploadFile, File()],
     send_virustotal: Annotated[bool, Form()] = False,
     send_triage: Annotated[bool, Form()] = False,
@@ -124,27 +137,47 @@ async def analyze_file(
             detail="Перевищено ліміт завантажень файлів на годину.",
             headers={"Retry-After": "3600"},
         )
-    limit = settings.max_upload_mb * 1024 * 1024
-    data = await file.read(limit + 1)
-    if len(data) > limit:
+    job_id = uuid.uuid4()
+    path = quarantine_path(job_id)
+    try:
+        saved = await save_upload(file, path, settings.max_upload_mb * 1024 * 1024)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Тимчасове сховище файлів переповнене або недоступне. Спробуйте пізніше.",
+        ) from exc
+    if saved is None:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Файл більший за {settings.max_upload_mb} МБ.",
         )
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл порожній."
+    digest, size = saved
+    submit_later = False
+    try:
+        if size == 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл порожній."
+            )
+        job = await create_job(
+            session,
+            mcp_hub,
+            user.id,
+            job_id,
+            file.filename or "file",
+            path,
+            digest,
+            size,
+            send_virustotal=send_virustotal,
+            send_triage=send_triage,
         )
-    job = await create_job(
-        session,
-        mcp_hub,
-        user.id,
-        file.filename or "file",
-        data,
-        send_virustotal=send_virustotal,
-        send_triage=send_triage,
-    )
-    return job_out(job)
+        submit_later = needs_submission(job)
+        if submit_later:
+            factory = async_sessionmaker(session.bind, expire_on_commit=False)
+            background.add_task(submit_in_background, job.id, path, factory, mcp_hub)
+        return job_out(job)
+    finally:
+        if not submit_later:
+            await asyncio.to_thread(remove_file, path)
 
 
 @router.get("/jobs/{job_id}")

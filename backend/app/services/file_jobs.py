@@ -4,12 +4,14 @@ import asyncio
 import hashlib
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.collection import ToolCaller
 from app.agent.explanation import template_report
@@ -35,22 +37,32 @@ from app.schemas.files import FileJobOut
 logger = logging.getLogger("cyberwatch.files")
 
 MAX_MEMBER_LOOKUPS = 3
-PENDING_STATES = {"queued", "submitted"}
+PENDING_STATES = {"queued", "submitted", "uploading"}
+CHUNK_BYTES = 1024 * 1024
 _RISKY_EXTENSIONS = EXECUTABLE_EXTENSIONS | SCRIPT_EXTENSIONS | RARE_EXECUTABLE_EXTENSIONS
 
 
-async def analyze_with_service(data: bytes) -> dict[str, Any] | None:
+async def _chunks(path: Path) -> AsyncIterator[bytes]:
+    handle = await asyncio.to_thread(path.open, "rb")
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        while chunk := await asyncio.to_thread(handle.read, CHUNK_BYTES):
+            yield chunk
+    finally:
+        await asyncio.to_thread(handle.close)
+
+
+async def analyze_with_service(path: Path) -> dict[str, Any] | None:
+    try:
+        async with httpx.AsyncClient(timeout=180.0) as client:
             response = await client.post(
                 f"{settings.analyzer_url.rstrip('/')}/analyze",
-                content=data,
+                content=_chunks(path),
                 headers={"Content-Type": "application/octet-stream"},
             )
         if response.status_code != 200:
             return None
         payload = response.json()
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError, OSError):
         logger.warning("Static analyzer is unavailable")
         return None
     return payload if isinstance(payload, dict) else None
@@ -94,47 +106,78 @@ async def _lookup_members(caller: ToolCaller, static: dict[str, Any]) -> dict[st
     return lookups
 
 
-def _write_quarantine(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    path.chmod(0o600)
+def quarantine_path(job_id: uuid.UUID) -> Path:
+    return Path(settings.quarantine_dir) / f"{job_id.hex}.bin"
 
 
-def _remove(path: Path) -> None:
+def remove_file(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
-async def _submit(
-    hub: McpHub,
+async def save_upload(upload: UploadFile, path: Path, limit: int) -> tuple[str, int] | None:
+    await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
+    handle = await asyncio.to_thread(path.open, "wb")
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        while chunk := await upload.read(CHUNK_BYTES):
+            size += len(chunk)
+            if size > limit:
+                return None
+            digest.update(chunk)
+            await asyncio.to_thread(handle.write, chunk)
+    finally:
+        await asyncio.to_thread(handle.close)
+        if size > limit:
+            await asyncio.to_thread(remove_file, path)
+    await asyncio.to_thread(path.chmod, 0o600)
+    return digest.hexdigest(), size
+
+
+def needs_submission(job: FileJob) -> bool:
+    return "uploading" in {job.virustotal.get("state"), job.triage.get("state")}
+
+
+async def submit_in_background(
+    job_id: uuid.UUID,
     path: Path,
-    data: bytes,
-    file_name: str,
-    virustotal: dict[str, Any],
-    triage: dict[str, Any],
-    upload_to_virustotal: bool,
+    session_factory: async_sessionmaker[AsyncSession],
+    hub: McpHub,
 ) -> None:
     try:
-        await asyncio.to_thread(_write_quarantine, path, data)
-    except OSError:
-        for record in (virustotal, triage):
-            if record.get("requested") and record.get("state") is None:
-                record.update(state="failed", error="Тимчасове сховище файлів недоступне")
-        return
-    try:
-        if upload_to_virustotal:
-            result = await hub.call("vt_upload_file", {"path": str(path), "file_name": file_name})
-            if result.ok and isinstance(result.data, dict) and result.data.get("analysis_id"):
-                virustotal.update(state="queued", analysis_id=result.data["analysis_id"])
-            else:
-                virustotal.update(state="failed", error=result.error_message or "не прийняв файл")
-        if triage.get("requested"):
-            result = await hub.call("triage_submit", {"path": str(path), "file_name": file_name})
-            if result.ok and isinstance(result.data, dict) and result.data.get("sample_id"):
-                triage.update(state="submitted", sample_id=result.data["sample_id"])
-            else:
-                triage.update(state="failed", error=result.error_message or "не прийняв файл")
+        async with session_factory() as session:
+            job = await session.get(FileJob, job_id)
+            if job is None:
+                return
+            virustotal = dict(job.virustotal)
+            triage = dict(job.triage)
+            if virustotal.get("state") == "uploading":
+                result = await hub.call(
+                    "vt_upload_file", {"path": str(path), "file_name": job.file_name}
+                )
+                if result.ok and isinstance(result.data, dict) and result.data.get("analysis_id"):
+                    virustotal.update(state="queued", analysis_id=result.data["analysis_id"])
+                else:
+                    virustotal.update(
+                        state="failed", error=result.error_message or "не прийняв файл"
+                    )
+            if triage.get("state") == "uploading":
+                result = await hub.call(
+                    "triage_submit", {"path": str(path), "file_name": job.file_name}
+                )
+                if result.ok and isinstance(result.data, dict) and result.data.get("sample_id"):
+                    triage.update(state="submitted", sample_id=result.data["sample_id"])
+                else:
+                    triage.update(state="failed", error=result.error_message or "не прийняв файл")
+            job.virustotal = virustotal
+            job.triage = triage
+            _finalize(job, datetime.now(UTC))
+            await _sync_check(session, job)
+            await session.commit()
+    except Exception:
+        logger.exception("Background file submission failed")
     finally:
-        await asyncio.to_thread(_remove, path)
+        await asyncio.to_thread(remove_file, path)
 
 
 def _finalize(job: FileJob, now: datetime) -> None:
@@ -182,12 +225,16 @@ def build_report(job: FileJob) -> tuple[Report, list[str]]:
     vt_state = virustotal.get("state")
     if vt_state is None and not lookup.get("found"):
         warnings.append("VirusTotal ще не бачив цього файлу")
+    elif vt_state == "uploading":
+        warnings.append("Файл ще надсилається у VirusTotal")
     elif vt_state == "queued":
         warnings.append("VirusTotal ще аналізує файл")
     elif vt_state in {"failed", "timeout"}:
         warnings.append(f"VirusTotal: {virustotal.get('error') or 'аналіз не завершився'}")
     triage_state = triage.get("state")
-    if triage_state == "submitted":
+    if triage_state == "uploading":
+        warnings.append("Файл ще надсилається в пісочницю Triage")
+    elif triage_state == "submitted":
         warnings.append("Пісочниця Triage ще запускає файл в ізольованій VM")
     elif triage_state in {"failed", "timeout"}:
         warnings.append(f"Triage: {triage.get('error') or 'аналіз не завершився'}")
@@ -227,16 +274,16 @@ async def create_job(
     session: AsyncSession,
     hub: McpHub,
     user_id: uuid.UUID,
+    job_id: uuid.UUID,
     file_name: str,
-    data: bytes,
+    path: Path,
+    digest: str,
+    size: int,
     *,
     send_virustotal: bool,
     send_triage: bool,
 ) -> FileJob:
-    job_id = uuid.uuid4()
-    digest = hashlib.sha256(data).hexdigest()
-    name = display_name(file_name)
-    static = await analyze_with_service(data) or {}
+    static = await analyze_with_service(path) or {}
 
     caller = ToolCaller(hub, session, max_calls=1 + MAX_MEMBER_LOOKUPS)
     lookup = await caller.call("vt_file_report", {"sha256": digest})
@@ -246,21 +293,19 @@ async def create_job(
     if static:
         static["member_lookups"] = await _lookup_members(caller, static)
 
-    triage: dict[str, Any] = {"requested": send_triage}
     known = bool(virustotal.get("lookup", {}).get("found"))
-    if send_virustotal and known:
-        virustotal["state"] = "known"
-    upload = send_virustotal and not known
-    if upload or send_triage:
-        path = Path(settings.quarantine_dir) / f"{job_id.hex}.bin"
-        await _submit(hub, path, data, name, virustotal, triage, upload)
+    if send_virustotal:
+        virustotal["state"] = "known" if known else "uploading"
+    triage: dict[str, Any] = {"requested": send_triage}
+    if send_triage:
+        triage["state"] = "uploading"
 
     job = FileJob(
         id=job_id,
         user_id=user_id,
         sha256=digest,
-        file_name=name,
-        size=len(data),
+        file_name=display_name(file_name),
+        size=size,
         status="running",
         static_report=static,
         virustotal=virustotal,

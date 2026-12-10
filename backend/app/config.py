@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     quarantine_dir: str = "/quarantine"
     analyzer_url: str = "http://analyzer:8100"
-    max_upload_mb: int = 32
+    max_upload_mb: int = 150
     file_upload_limit_per_hour: int = 10
     sandbox_timeout_minutes: int = 20
     sandbox_poll_interval_s: int = 15

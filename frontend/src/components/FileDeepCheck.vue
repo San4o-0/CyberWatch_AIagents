@@ -32,6 +32,7 @@ const canStart = computed(
 
 const stateLabels: Record<string, string> = {
   known: 'вже відомий VirusTotal',
+  uploading: 'надсилається…',
   queued: 'аналізується…',
   completed: 'готово',
   submitted: 'запускається в ізольованій VM…',

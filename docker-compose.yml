@@ -24,6 +24,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cyberwatch}:${POSTGRES_PASSWORD:-cyberwatch}@postgres:5432/${POSTGRES_DB:-cyberwatch}
       MCP_ENV_FILE: /run/secrets/mcp_env
+      TMPDIR: /quarantine
       LAB_MODE: ${LAB_MODE:-false}
       LAB_TARGETS: ${LAB_TARGETS:-http://juice-shop:3000}
       LAB_RATE_LIMIT_PER_HOUR: ${LAB_RATE_LIMIT_PER_HOUR:-5}
@@ -36,7 +37,7 @@ services:
       - default
       - analysis
     tmpfs:
-      - /quarantine:size=256m,noexec,nosuid,nodev,mode=1777
+      - /quarantine:size=512m,noexec,nosuid,nodev,mode=1777
     depends_on:
       postgres:
         condition: service_healthy
