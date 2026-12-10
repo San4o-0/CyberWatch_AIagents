@@ -32,8 +32,15 @@ services:
       LAB_SCAN_TIMEOUT_S: ${LAB_SCAN_TIMEOUT_S:-90}
     secrets:
       - mcp_env
+    networks:
+      - default
+      - analysis
+    tmpfs:
+      - /quarantine:size=256m,noexec,nosuid,nodev,mode=1777
     depends_on:
       postgres:
+        condition: service_healthy
+      analyzer:
         condition: service_healthy
     # Backend is reachable by frontend over the compose network.
     # For direct host access to :8000 use docker-compose.dev.yml.
@@ -56,6 +63,35 @@ services:
       timeout: 6s
       retries: 5
       start_period: 20s
+
+  # Static file analysis: no internet (internal network), read-only, no capabilities.
+  analyzer:
+    build: ./analyzer
+    networks:
+      - analysis
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5)",
+        ]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 10s
 
   frontend:
     build: ./frontend
@@ -101,6 +137,10 @@ services:
     mem_limit: 2g
     security_opt:
       - no-new-privileges:true
+
+networks:
+  analysis:
+    internal: true
 
 secrets:
   mcp_env:
