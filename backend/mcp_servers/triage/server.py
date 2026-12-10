@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -57,7 +58,7 @@ async def triage_configured() -> dict[str, Any]:
 async def triage_submit(path: str, file_name: str) -> dict[str, Any]:
     """Надсилає файл з карантину в пісочницю Triage, де його запускають в ізольованій VM."""
     try:
-        content = read_quarantined(path)
+        content = await asyncio.to_thread(read_quarantined, path)
         headers = _headers()
         await RATE_LIMITER.wait()
         payload = await fetch_json(
@@ -66,7 +67,7 @@ async def triage_submit(path: str, file_name: str) -> dict[str, Any]:
             headers=headers,
             files={"file": (neutral_name(file_name), content)},
             data={"_json": json.dumps({"kind": "file", "interactive": False})},
-            timeout_s=120,
+            timeout_s=900,
         )
     except ToolError as exc:
         return _error(exc)

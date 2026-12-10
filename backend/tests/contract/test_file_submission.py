@@ -112,3 +112,35 @@ async def test_triage_without_key_is_unavailable(
     assert (await triage.triage_configured()) == {"configured": False}
     result = await triage.triage_submit(str(quarantined), "a.exe")
     assert result["error"]["code"] == "unavailable"
+
+
+async def test_large_file_uses_issued_upload_url(
+    quarantined: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(virustotal, "DIRECT_UPLOAD_BYTES", 16)
+    with respx.mock:
+        respx.get("https://www.virustotal.com/api/v3/files/upload_url").mock(
+            return_value=httpx.Response(
+                200, json={"data": "https://www.virustotal.com/_ah/upload/big-token/"}
+            )
+        )
+        upload = respx.post("https://www.virustotal.com/_ah/upload/big-token/").mock(
+            return_value=httpx.Response(
+                200, json={"data": {"type": "analysis", "id": "YmlnZmlsZQ=="}}
+            )
+        )
+        result = await virustotal.vt_upload_file(str(quarantined), "setup.exe")
+    assert upload.called
+    assert result["analysis_id"] == "YmlnZmlsZQ=="
+
+
+async def test_foreign_upload_url_is_rejected(
+    quarantined: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(virustotal, "DIRECT_UPLOAD_BYTES", 16)
+    with respx.mock:
+        respx.get("https://www.virustotal.com/api/v3/files/upload_url").mock(
+            return_value=httpx.Response(200, json={"data": "https://evil.example/upload"})
+        )
+        result = await virustotal.vt_upload_file(str(quarantined), "setup.exe")
+    assert result["error"]["code"] == "unavailable"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import os
@@ -148,6 +149,8 @@ async def vt_file_report(sha256: str) -> dict[str, Any]:
 
 
 _ANALYSIS_ID = re.compile(r"^[A-Za-z0-9=_\-:]{8,200}$")
+DIRECT_UPLOAD_BYTES = 32 * 1024 * 1024
+_UPLOAD_HOST = "https://www.virustotal.com/"
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -168,15 +171,25 @@ async def vt_configured() -> dict[str, Any]:
 async def vt_upload_file(path: str, file_name: str) -> dict[str, Any]:
     """Надсилає файл з карантину у VirusTotal. Побічний ефект: файл стає доступним VirusTotal."""
     try:
-        content = read_quarantined(path)
+        content = await asyncio.to_thread(read_quarantined, path)
         headers = _headers()
+        upload_url = f"{BASE_URL}/files"
+        if len(content) > DIRECT_UPLOAD_BYTES:
+            await RATE_LIMITER.wait()
+            issued = await fetch_json("GET", f"{BASE_URL}/files/upload_url", headers=headers)
+            candidate = issued.get("data") if isinstance(issued, dict) else None
+            if not isinstance(candidate, str) or not candidate.startswith(_UPLOAD_HOST):
+                return error_payload(
+                    ToolErrorCode.UNAVAILABLE, "VirusTotal не видав адресу для великого файлу"
+                )
+            upload_url = candidate
         await RATE_LIMITER.wait()
         payload = await fetch_json(
             "POST",
-            f"{BASE_URL}/files",
+            upload_url,
             headers=headers,
             files={"file": (neutral_name(file_name), content)},
-            timeout_s=120,
+            timeout_s=900,
         )
     except ToolError as exc:
         return _error(exc)
