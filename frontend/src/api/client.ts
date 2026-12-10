@@ -7,6 +7,8 @@ import type {
   CheckSummary,
   EmailBreachResponse,
   FileCheckResponse,
+  FileJob,
+  FileOptions,
   LabDetail,
   LabResponse,
   LabStatus,
@@ -53,7 +55,7 @@ function detailFrom(payload: unknown, fallback: string): string {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('Content-Type', 'application/json')
+  if (!(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const token = storedToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
@@ -114,6 +116,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username }),
     }),
+  fileOptions: () => request<FileOptions>('/files/options'),
+  analyzeFile: (file: File, sendVirustotal: boolean, sendTriage: boolean) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('send_virustotal', String(sendVirustotal))
+    form.append('send_triage', String(sendTriage))
+    return request<FileJob>('/files/analyze', { method: 'POST', body: form })
+  },
+  fileJob: (id: string) => request<FileJob>(`/files/jobs/${id}`),
   checkFile: (payload: { sha256: string; file_name: string; size: number; magic: string }) =>
     request<FileCheckResponse>('/files/check', {
       method: 'POST',

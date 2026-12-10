@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, errorMessage } from '../api/client'
 import type { LabReport, Report, RunStatus } from '../api/types'
 import BreachCard from '../components/BreachCard.vue'
+import FileDeepCheck from '../components/FileDeepCheck.vue'
 import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import UsernameCard from '../components/UsernameCard.vue'
@@ -489,6 +490,8 @@ onMounted(loadStatus)
       <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
 
       <ReportCard v-if="fileReport" :report="fileReport" />
+
+      <FileDeepCheck v-if="selectedFile && !fileStage" :file="selectedFile" />
 
       <div v-else-if="!fileStage" class="empty-state compact-empty">
         <h2>Виберіть файл</h2>

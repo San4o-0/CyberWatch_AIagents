@@ -248,3 +248,57 @@ export interface FileCheckResponse {
   warnings: string[]
   trace_id: string
 }
+
+export interface FileOptions {
+  max_upload_mb: number
+  virustotal: boolean
+  triage: boolean
+  analyzer: boolean
+}
+
+export interface FileJob {
+  id: string
+  status: 'running' | 'completed' | 'partial'
+  file_name: string
+  sha256: string
+  size: number
+  report: Report
+  warnings: string[]
+  static: {
+    available: boolean
+    kind: string | null
+    pe: {
+      machine: string | null
+      dll: boolean | null
+      subsystem: string | null
+      compiled_at: string | null
+      signed: boolean | null
+      packed: boolean | null
+    } | null
+    archive: {
+      format: string | null
+      encrypted: boolean | null
+      password_used: string | null
+      members_total: number | null
+      truncated: boolean | null
+      bomb_suspected: boolean | null
+    } | null
+    members: { name: string; size: number | null; sha256: string | null }[]
+  }
+  virustotal: {
+    requested: boolean
+    state: string | null
+    malicious: number | null
+    suspicious: number | null
+    permalink: string
+  }
+  triage: {
+    requested: boolean
+    state: string | null
+    score: number | null
+    family: string[]
+    signatures: { name: string; score: number }[]
+    permalink: string | null
+  }
+  check_id: string | null
+}
