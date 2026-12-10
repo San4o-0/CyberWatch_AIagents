@@ -99,6 +99,16 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 підписаний `state` і `HttpOnly`-cookie з одноразовим значенням; токен CyberWatch повертається у
 фрагменті URL (`#`), тож не потрапляє в логи сервера.
 
+## Аналізатор файлів
+
+Сервіс `analyzer` розбирає завантажені файли без запуску. Він підключений лише до внутрішньої
+мережі `analysis` (без виходу в інтернет), працює з файловою системою лише для читання, без
+root і Linux-привілеїв, з лімітами 512 МБ RAM, 1 CPU і 64 процеси. Backend тримає файли
+тільки в `tmpfs`-карантині `/quarantine` з `noexec`.
+
+Пісочниця Triage (динамічний аналіз у VM): зареєструйтеся на tria.ge, скопіюйте API key і
+впишіть `TRIAGE_API_KEY` у `mcp.env`, потім `docker compose up -d backend`.
+
 ## Lab-профіль
 
 ```powershell

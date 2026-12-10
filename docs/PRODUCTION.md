@@ -70,6 +70,10 @@ docker compose exec -T postgres pg_restore -U cyberwatch -d cyberwatch --clean <
 
 ## 6. Що вже захищено
 
+- Завантажені файли: карантин у пам'яті (`tmpfs`, `noexec`), видалення одразу після
+  надсилання; розбір у контейнері `analyzer` без інтернету, без root і привілеїв, з лімітами;
+  наш сервер файли не запускає. Пісочниця Triage потребує `TRIAGE_API_KEY` у `mcp.env`.
+
 - Заголовки безпеки: CSP (скрипти лише з власного домену), HSTS, `X-Frame-Options`,
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
 - Ліміти входу: 5 невдалих спроб на пошту й 20 на IP за 15 хв; 5 реєстрацій з IP на годину.
