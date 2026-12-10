@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from app.api import files as files_api
+from app.config import settings
+from app.services import file_jobs
+from tests.integration.test_agent import FakeHub
+
+PE_MAGIC = "4d5a90000300000004000000ffff0000"
+
+
+def is_empty(folder: Path) -> bool:
+    return not folder.exists() or not any(folder.iterdir())
+
+
+@pytest.fixture
+def quarantine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "quarantine"
+    monkeypatch.setattr(settings, "quarantine_dir", str(folder))
+    monkeypatch.setattr(settings, "sandbox_poll_interval_s", 0)
+    return folder
+
+
+def static_pe(data: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "sha256": "a" * 64,
+        "size": 128,
+        "magic": PE_MAGIC,
+        "kind": "pe",
+        "pe": {"valid": True, "machine": "x86", "signed": False, "packed": False},
+        "archive": None,
+        **(data or {}),
+    }
+
+
+def use(monkeypatch: pytest.MonkeyPatch, responses: dict[str, Any], static: dict | None) -> FakeHub:  # type: ignore[type-arg]
+    hub = FakeHub(responses)
+    monkeypatch.setattr(files_api, "mcp_hub", hub)
+
+    async def fake_analyzer(data: bytes) -> dict[str, Any] | None:
+        return static
+
+    monkeypatch.setattr(file_jobs, "analyze_with_service", fake_analyzer)
+    return hub
+
+
+async def login(client: AsyncClient, email: str = "sandbox@example.com") -> dict[str, str]:
+    response = await client.post(
+        "/auth/register", json={"email": email, "password": "StrongPass123!"}
+    )
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+async def upload(
+    client: AsyncClient, headers: dict[str, str], name: str = "invoice.exe", **flags: str
+) -> dict[str, Any]:
+    response = await client.post(
+        "/files/analyze",
+        files={"file": (name, b"MZ" + b"\x00" * 126, "application/octet-stream")},
+        data=flags,
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_sandbox_flow_from_upload_to_verdict(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    seen_in_quarantine: list[bool] = []
+
+    def accept(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        seen_in_quarantine.append(Path(args["path"]).is_file())
+        assert args["file_name"] == "invoice.exe"
+        if tool == "vt_upload_file":
+            return {"submitted": True, "analysis_id": "YWJjZGVmZ2g="}
+        return {"submitted": True, "sample_id": "251210-abc123"}
+
+    hub = use(
+        monkeypatch,
+        {
+            "vt_file_report": {"found": False},
+            "vt_upload_file": accept,
+            "triage_submit": accept,
+            "vt_analysis": {"completed": True, "status": "completed", "malicious": 51},
+            "triage_status": {"reported": True, "status": "reported"},
+            "triage_report": {
+                "score": 10,
+                "family": ["agenttesla"],
+                "signatures": [{"name": "Reads browser passwords", "score": 9}],
+                "permalink": "https://tria.ge/251210-abc123",
+            },
+        },
+        static_pe(),
+    )
+    headers = await login(api_client)
+
+    started = await upload(api_client, headers, send_virustotal="true", send_triage="true")
+    assert started["status"] == "running"
+    assert started["virustotal"]["state"] == "queued"
+    assert started["triage"]["state"] == "submitted"
+    assert seen_in_quarantine == [True, True]
+    assert is_empty(quarantine)
+
+    done = (await api_client.get(f"/files/jobs/{started['id']}", headers=headers)).json()
+    assert done["status"] == "completed"
+    assert done["report"]["risk_level"] == "high"
+    signal_ids = {finding["signal_id"] for finding in done["report"]["findings"]}
+    assert {"sandbox_behavior", "vt_file_reputation"} <= signal_ids
+    assert done["triage"]["score"] == 10
+    assert hub.count("vt_analysis") == 1
+
+    history = (await api_client.get("/checks", headers=headers)).json()
+    assert history[0]["kind"] == "file"
+    assert history[0]["risk_level"] == "high"
+
+
+async def test_known_file_is_not_uploaded_again(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    hub = use(
+        monkeypatch,
+        {"vt_file_report": {"found": True, "malicious": 0, "suspicious": 0}},
+        static_pe(),
+    )
+    headers = await login(api_client)
+    result = await upload(api_client, headers, send_virustotal="true")
+
+    assert hub.count("vt_upload_file") == 0
+    assert result["virustotal"]["state"] == "known"
+    assert result["status"] == "completed"
+    assert result["report"]["risk_level"] == "low"
+
+
+async def test_without_consent_nothing_leaves_the_server(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    hub = use(monkeypatch, {"vt_file_report": {"found": False}}, static_pe())
+    headers = await login(api_client)
+    result = await upload(api_client, headers)
+
+    assert [call[0] for call in hub.calls] == ["vt_file_report"]
+    assert is_empty(quarantine)
+    assert result["report"]["risk_level"] == "unknown"
+
+
+async def test_archive_member_is_named_in_findings(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    member = {
+        "name": "docs/invoice.pdf.exe",
+        "size": 128,
+        "sha256": "b" * 64,
+        "magic": PE_MAGIC,
+        "depth": 1,
+        "pe": {
+            "valid": True,
+            "packed": True,
+            "packer_hints": ["UPX1"],
+            "suspicious_apis": {
+                "injection": ["VirtualAllocEx", "WriteProcessMemory"],
+                "keylogger": [],
+                "downloader": [],
+            },
+        },
+    }
+    archive = {
+        "sha256": "c" * 64,
+        "magic": "504b0304",
+        "kind": "zip",
+        "pe": None,
+        "archive": {
+            "format": "zip",
+            "encrypted": True,
+            "password_used": "infected",
+            "members": [member],
+        },
+    }
+    hub = use(monkeypatch, {"vt_file_report": {"found": False}}, archive)
+    headers = await login(api_client)
+    result = await upload(api_client, headers, name="docs.zip")
+
+    texts = [finding["text"] for finding in result["report"]["findings"]]
+    assert result["report"]["risk_level"] == "high"
+    assert any("docs/invoice.pdf.exe" in text for text in texts)
+    assert any(call == ("vt_file_report", {"sha256": "b" * 64}) for call in hub.calls)
+    assert result["static"]["archive"]["password_used"] == "infected"
+
+
+async def test_size_limit_and_job_isolation(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    use(monkeypatch, {"vt_file_report": {"found": False}}, static_pe())
+    owner = await login(api_client, "owner@example.com")
+    job = await upload(api_client, owner)
+    stranger = await login(api_client, "stranger@example.com")
+    assert (await api_client.get(f"/files/jobs/{job['id']}", headers=stranger)).status_code == 404
+
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    too_big = await api_client.post(
+        "/files/analyze",
+        files={"file": ("big.bin", b"\x00" * (1024 * 1024 + 1))},
+        headers=owner,
+    )
+    assert too_big.status_code == 413

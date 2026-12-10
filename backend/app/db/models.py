@@ -188,3 +188,27 @@ class LabScan(Base):
     status: Mapped[str] = mapped_column(String(32))
     report: Mapped[dict[str, Any]] = mapped_column(JsonType)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FileJob(Base):
+    __tablename__ = "file_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    check_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("checks.id", ondelete="SET NULL"), index=True
+    )
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column()
+    status: Mapped[str] = mapped_column(String(32))
+    static_report: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    virustotal: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    triage: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

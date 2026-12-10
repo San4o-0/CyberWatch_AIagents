@@ -12,7 +12,7 @@ from typing import Any
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-from app.agent.registry import TOOLS
+from app.agent.registry import TOOL_TIMEOUTS_S, TOOLS
 from app.config import settings
 from app.observability import metrics
 
@@ -125,7 +125,7 @@ class McpHub:
             )
 
         try:
-            async with asyncio.timeout(settings.tool_timeout_s):
+            async with asyncio.timeout(TOOL_TIMEOUTS_S.get(tool, settings.tool_timeout_s)):
                 result = await client.call_tool(tool, args)
         except TimeoutError:
             metrics.record_tool_call(tool, False, "timeout")

@@ -6,7 +6,7 @@ from typing import Any
 from app.analysis.risk_score import Impact, RiskSignal
 
 EXECUTABLE_EXTENSIONS = frozenset(
-    {"exe", "msi", "msix", "appx", "dll", "cpl", "msc", "apk", "jar", "run", "bin", "elf"}
+    {"exe", "msi", "msix", "appx", "dll", "cpl", "msc", "apk", "jar", "run", "elf"}
 )
 RARE_EXECUTABLE_EXTENSIONS = frozenset({"scr", "com", "pif", "cpl"})
 SCRIPT_EXTENSIONS = frozenset(
@@ -165,6 +165,102 @@ def vt_file_signals(data: dict[str, Any]) -> list[RiskSignal]:
                 "malicious": malicious,
                 "suspicious": suspicious,
                 "threat_label": data.get("threat_label"),
+            },
+        )
+    ]
+
+
+def _base_name(path: str) -> str:
+    return path.replace("\\", "/").rsplit("/", 1)[-1] or path
+
+
+def with_member(signal: RiskSignal, member: str | None) -> RiskSignal:
+    if member is None:
+        return signal
+    return RiskSignal(
+        signal_id=signal.signal_id,
+        source=signal.source,
+        impact=signal.impact,
+        value={**signal.value, "member": member[:120]},
+    )
+
+
+def pe_signals(pe: dict[str, Any], member: str | None = None) -> list[RiskSignal]:
+    if not pe.get("valid"):
+        return []
+    signals: list[RiskSignal] = []
+    apis = pe.get("suspicious_apis") or {}
+    if apis.get("injection"):
+        signals.append(_signal("pe_injection", Impact.MEDIUM, {"apis": apis["injection"][:4]}))
+    if apis.get("keylogger"):
+        signals.append(_signal("pe_keylogger", Impact.MEDIUM, {"apis": apis["keylogger"][:4]}))
+    if apis.get("downloader"):
+        signals.append(_signal("pe_downloader", Impact.LOW, {"apis": apis["downloader"][:4]}))
+    if pe.get("packed"):
+        signals.append(_signal("pe_packed", Impact.LOW, {"hints": pe.get("packer_hints") or []}))
+    return [with_member(signal, member) for signal in signals]
+
+
+def _members(archive: dict[str, Any]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for member in archive.get("members") or []:
+        if not isinstance(member, dict):
+            continue
+        found.append(member)
+        nested = member.get("archive")
+        if isinstance(nested, dict):
+            found.extend(_members(nested))
+    return found
+
+
+def archive_members(report: dict[str, Any]) -> list[dict[str, Any]]:
+    archive = report.get("archive")
+    return _members(archive) if isinstance(archive, dict) else []
+
+
+def static_signals(report: dict[str, Any]) -> list[RiskSignal]:
+    signals: list[RiskSignal] = []
+    pe = report.get("pe")
+    if isinstance(pe, dict):
+        signals.extend(pe_signals(pe))
+    archive = report.get("archive")
+    if not isinstance(archive, dict):
+        return signals
+    if archive.get("bomb_suspected"):
+        signals.append(_signal("archive_bomb", Impact.MEDIUM, {}))
+    if archive.get("encrypted"):
+        signals.append(
+            _signal("archive_encrypted", Impact.LOW, {"password": archive.get("password_used")})
+        )
+    for member in _members(archive):
+        name = str(member.get("name") or "")
+        member_signals = file_name_signals(_base_name(name), str(member.get("magic") or ""))
+        signals.extend(with_member(signal, name) for signal in member_signals)
+        if isinstance(member.get("pe"), dict):
+            signals.extend(pe_signals(member["pe"], name))
+    return signals
+
+
+def sandbox_signals(triage: dict[str, Any]) -> list[RiskSignal]:
+    report = triage.get("report")
+    if not isinstance(report, dict) or report.get("score") is None:
+        return []
+    score = int(report["score"])
+    if score >= 8:
+        impact = Impact.HIGH
+    elif score >= 6:
+        impact = Impact.MEDIUM
+    else:
+        return []
+    return [
+        RiskSignal(
+            signal_id="sandbox_behavior",
+            source="Triage",
+            impact=impact,
+            value={
+                "score": score,
+                "family": (report.get("family") or [])[:3],
+                "signatures": [item["name"] for item in (report.get("signatures") or [])[:5]],
             },
         )
     ]

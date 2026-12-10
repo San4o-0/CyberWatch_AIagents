@@ -64,3 +64,15 @@ def test_virustotal_thresholds() -> None:
 def test_rare_executables_are_not_called_scripts() -> None:
     assert ids("eicar.com") == ["file_rare_executable"]
     assert ids("cv.pdf.scr", PE) == ["file_double_extension", "file_rare_executable"]
+
+
+def test_sandbox_score_thresholds() -> None:
+    from app.analysis.files import sandbox_signals
+
+    def impact(score: int) -> list[Impact]:
+        return [signal.impact for signal in sandbox_signals({"report": {"score": score}})]
+
+    assert impact(10) == [Impact.HIGH]
+    assert impact(7) == [Impact.MEDIUM]
+    assert impact(3) == []
+    assert sandbox_signals({"state": "submitted"}) == []

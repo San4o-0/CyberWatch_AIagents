@@ -26,6 +26,14 @@ def _clean(value: Any, *, max_length: int = 2000) -> str:
 
 
 def signal_fact(signal: RiskSignal) -> str:
+    text = _signal_fact(signal)
+    member = signal.value.get("member")
+    if not member:
+        return text
+    return f"Файл в архіві «{member}». {text}"
+
+
+def _signal_fact(signal: RiskSignal) -> str:
     value = signal.value
     if signal.signal_id == "vt_url_reputation":
         malicious = int(value.get("malicious") or 0)
@@ -70,6 +78,39 @@ def signal_fact(signal: RiskSignal) -> str:
         return (
             "Такого домену не існує: DNS не знаходить адреси. Сторінка не відкриється — "
             "можливо, це помилка в адресі або домен уже видалили."
+        )
+    if signal.signal_id == "pe_injection":
+        apis = ", ".join(value.get("apis") or [])
+        return f"Програма вміє впроваджувати код в інші процеси ({apis})."
+    if signal.signal_id == "pe_keylogger":
+        apis = ", ".join(value.get("apis") or [])
+        return f"Програма може перехоплювати натискання клавіш ({apis})."
+    if signal.signal_id == "pe_downloader":
+        apis = ", ".join(value.get("apis") or [])
+        return f"Програма вміє завантажувати інші файли з інтернету ({apis})."
+    if signal.signal_id == "pe_packed":
+        hints = ", ".join(value.get("hints") or []) or "висока ентропія коду"
+        return (
+            f"Програма запакована або зашифрована ({hints}). Так часто ховають шкідливий код, "
+            "хоча буває й у звичайних програмах."
+        )
+    if signal.signal_id == "archive_bomb":
+        return (
+            "Архів підозріло сильно стиснутий (схоже на zip-бомбу), тому частину файлів "
+            "не розпаковано."
+        )
+    if signal.signal_id == "archive_encrypted":
+        password = value.get("password")
+        suffix = f" (стандартний пароль «{password}»)" if password else ""
+        return f"Архів захищений паролем{suffix}. Так шахраї обходять антивірусну перевірку пошти."
+    if signal.signal_id == "sandbox_behavior":
+        family = ", ".join(value.get("family") or [])
+        family_text = f", сімейство: {family}" if family else ""
+        signatures = "; ".join(value.get("signatures") or [])
+        seen = f" Помічено: {signatures}." if signatures else ""
+        return (
+            f"Пісочниця Triage запустила файл в ізольованій VM і оцінила поведінку на "
+            f"{value.get('score')}/10{family_text}.{seen}"
         )
     if signal.signal_id == "vt_file_reputation":
         malicious = int(value.get("malicious") or 0)

@@ -91,6 +91,16 @@ def _ID_SCHEMA(field_name: str) -> dict[str, Any]:  # noqa: N802
     }
 
 
+TOOL_TIMEOUTS_S: dict[str, float] = {
+    "vt_file_report": 45,
+    "vt_analysis": 45,
+    "vt_upload_file": 180,
+    "triage_submit": 180,
+    "triage_status": 30,
+    "triage_report": 30,
+}
+
+
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (

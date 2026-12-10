@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,3 +24,24 @@ class FileCheckResponse(BaseModel):
     report: Report
     warnings: list[str] = Field(default_factory=list)
     trace_id: str
+
+
+class FileOptions(BaseModel):
+    max_upload_mb: int
+    virustotal: bool
+    triage: bool
+    analyzer: bool
+
+
+class FileJobOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    file_name: str
+    sha256: str
+    size: int
+    report: Report
+    warnings: list[str] = Field(default_factory=list)
+    static: dict[str, Any]
+    virustotal: dict[str, Any]
+    triage: dict[str, Any]
+    check_id: uuid.UUID | None = None

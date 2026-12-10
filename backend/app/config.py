@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     oauth_state_ttl_minutes: int = 10
 
+    quarantine_dir: str = "/quarantine"
+    analyzer_url: str = "http://analyzer:8100"
+    max_upload_mb: int = 32
+    file_upload_limit_per_hour: int = 10
+    sandbox_timeout_minutes: int = 20
+    sandbox_poll_interval_s: int = 15
+
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     openai_model: str = "gpt-4o-mini"
