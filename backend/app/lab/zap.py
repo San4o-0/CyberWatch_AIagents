@@ -50,7 +50,7 @@ class ZapClient:
         payload = await self._get("/JSON/spider/view/status/", {"scanId": scan_id})
         try:
             return int(payload.get("status", 0))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return 0
 
     async def start_active(self, target: str) -> str:
@@ -67,7 +67,7 @@ class ZapClient:
         payload = await self._get("/JSON/ascan/view/status/", {"scanId": scan_id})
         try:
             return int(payload.get("status", 0))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return 0
 
     async def alerts(self, target: str) -> list[dict[str, Any]]:

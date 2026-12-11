@@ -150,6 +150,6 @@ def snapshot_now() -> datetime | None:
     try:
         captured = store_for(path).load().captured_at
         parsed = datetime.fromisoformat(captured.replace("Z", "+00:00"))
-    except (SnapshotError, ValueError):
+    except SnapshotError, ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)

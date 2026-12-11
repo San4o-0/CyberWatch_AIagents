@@ -38,7 +38,7 @@ def _iso(timestamp: int | float | None) -> str | None:
         return None
     try:
         return datetime.fromtimestamp(float(timestamp), UTC).isoformat()
-    except (OverflowError, OSError, ValueError):
+    except OverflowError, OSError, ValueError:
         return None
 
 

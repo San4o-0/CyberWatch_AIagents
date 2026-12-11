@@ -611,7 +611,7 @@ class AgentRunner:
                 return {"uuid": str(uuid.UUID(str(args.get("uuid") or "")))}
             if tool == "username_search":
                 return {"username": normalize_username(str(args.get("username") or ""))}
-        except (InvalidTargetError, RefusedError, ToolError, ValueError):
+        except InvalidTargetError, RefusedError, ToolError, ValueError:
             return None
         return None
 

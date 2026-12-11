@@ -104,7 +104,7 @@ async def _resolve_type(
         answer = await resolver.resolve(domain, record_type)
     except dns.resolver.NXDOMAIN:
         return record_type, [], "nxdomain"
-    except (dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+    except dns.resolver.NoAnswer, dns.resolver.NoNameservers:
         return record_type, [], None
     except dns.exception.Timeout:
         return record_type, [], "timeout"
@@ -212,7 +212,7 @@ async def domain_txt(domain: str) -> dict[str, Any]:
                 try:
                     result.append(b"".join(strings).decode("utf-8", errors="replace"))
                     continue
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
             result.append(record.to_text().strip('"'))
         return result

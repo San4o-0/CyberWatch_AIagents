@@ -2,7 +2,7 @@
 name = "cyberwatch-backend"
 version = "0.1.0"
 description = "CyberWatch: AI-агент для перевірки кіберзагроз через MCP"
-requires-python = ">=3.12"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
@@ -21,7 +21,7 @@ dependencies = [
     "maigret>=0.6.7,<1",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -41,7 +41,7 @@ packages = ["app", "mcp_servers"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC"]
@@ -50,7 +50,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC"]
 "migrations/versions/*.py" = ["E501"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
 

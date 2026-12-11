@@ -1,0 +1,22 @@
+[project]
+name = "cyberwatch-analyzer"
+version = "1.1.0"
+description = "CyberWatch: isolated static analysis of uploaded files (no execution, no network)"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pefile>=2024.8.26",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

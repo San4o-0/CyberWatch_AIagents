@@ -122,7 +122,7 @@ async def analyze_with_service(path: Path) -> dict[str, Any] | None:
         if response.status_code != 200:
             return None
         payload = response.json()
-    except (httpx.HTTPError, ValueError, OSError):
+    except httpx.HTTPError, ValueError, OSError:
         logger.warning("Static analyzer is unavailable")
         return None
     return payload if isinstance(payload, dict) else None

@@ -1,17 +1,15 @@
-FROM python:3.12-slim
+FROM python:3.14.7-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY --from=ghcr.io/astral-sh/uv:0.12.14 /uv /uvx /bin/
 
-RUN groupadd --system analyzer \
-    && useradd --system --gid analyzer --no-create-home --shell /usr/sbin/nologin analyzer
+ENV PYTHONDONTWRITEBYTECODE=1     PYTHONUNBUFFERED=1     UV_COMPILE_BYTECODE=1     UV_LINK_MODE=copy     UV_NO_CACHE=1     UV_PYTHON_DOWNLOADS=never     VIRTUAL_ENV=/app/.venv     PATH="/app/.venv/bin:$PATH"
+
+RUN groupadd --system analyzer     && useradd --system --gid analyzer --no-create-home --shell /usr/sbin/nologin analyzer
 
 WORKDIR /app
 
-COPY requirements.lock ./
-RUN pip install -r requirements.lock
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --locked --no-dev
 
 COPY analyzer ./analyzer
 

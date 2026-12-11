@@ -161,7 +161,7 @@ class McpHub:
             text = _error_message(result)
             try:
                 parsed = json.loads(text)
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 parsed = None
             data = parsed if isinstance(parsed, dict) else {"raw": text}
 

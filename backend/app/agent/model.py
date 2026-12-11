@@ -46,7 +46,7 @@ def parse_json_object(text: str) -> dict[str, Any] | None:
         cleaned = re.sub(r"\s*```$", "", cleaned)
     try:
         value = json.loads(cleaned)
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         return None
     return value if isinstance(value, dict) else None
 

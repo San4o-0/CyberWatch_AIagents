@@ -15,7 +15,7 @@ class RunLimits:
     explain_reserve_s: float = 8.0
 
     @classmethod
-    def from_settings(cls) -> "RunLimits":
+    def from_settings(cls) -> RunLimits:
         return cls(
             max_tool_calls=settings.agent_max_tool_calls,
             max_model_steps=settings.agent_max_model_steps,
