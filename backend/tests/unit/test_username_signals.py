@@ -59,6 +59,48 @@ def test_username_template_has_accounts_and_source() -> None:
     assert "Maigret" in report.limitations
 
 
+def test_username_unresolved_networks_are_exposed() -> None:
+    signals = username_signals(
+        {
+            "found": True,
+            "count": 1,
+            "accounts": [account("GitHub")],
+            "unresolved": [{"site": "Instagram", "status": "Login required", "rank": 4}],
+            "source": "Maigret",
+        }
+    )
+    result = RiskResult(
+        level=RiskLevel.LOW,
+        signals=signals,
+        sources_answered=["Maigret"],
+        sources_failed=[],
+    )
+    report = template_report(result, kind=CheckKind.USERNAME)
+    assert [item.site for item in report.username_unresolved] == ["Instagram"]
+    assert report.username_unresolved[0].status == "Login required"
+
+
+def test_username_with_only_unresolved_networks_still_reports_them() -> None:
+    signals = username_signals(
+        {
+            "found": False,
+            "count": 0,
+            "accounts": [],
+            "unresolved": [{"site": "TikTok", "status": "Rate limited", "rank": 24}],
+            "source": "Maigret",
+        }
+    )
+    result = RiskResult(
+        level=RiskLevel.LOW,
+        signals=signals,
+        sources_answered=["Maigret"],
+        sources_failed=[],
+    )
+    report = template_report(result, kind=CheckKind.USERNAME)
+    assert report.accounts == []
+    assert [item.site for item in report.username_unresolved] == ["TikTok"]
+
+
 def test_username_template_without_accounts_keeps_source() -> None:
     result = RiskResult(
         level=RiskLevel.LOW,

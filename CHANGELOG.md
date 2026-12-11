@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- Полегшений Docker-профіль `docker-compose.lite.yml` для ноутбуків: усі функції
+  збережені, але PostgreSQL, analyzer і frontend мають менші ліміти RAM; lab-профіль
+  не входить. За потреби набір MCP-серверів можна звузити через `LITE_MCP_SERVERS`.
+- `MCP_SERVERS` дозволяє вибрати, які MCP-сервери запускати; решта має статус `disabled`.
+- Складені індекси (міграція `0007`) для історії, годинних квот і фонових завдань.
+
+### Changed
+
+- Docker: явні ліміти пам'яті/CPU для PostgreSQL, backend, analyzer, frontend і lab;
+  PostgreSQL налаштований на малий обсяг пам'яті, логи контейнерів обмежені 10 МБ × 3.
+- nginx віддає JS/CSS з gzip.
+- Сканер: сповіщення ZAP тепер у таблиці з посторінковою навігацією та сортуванням
+  від безпечних до небезпечних; витоки пошти мають пошук, фільтр і сортування;
+  профілі за нікнеймом — пошук, сортування й пагінацію.
+- Maigret перевіряє топ-100 сайтів і окремо великі мережі (Instagram, TikTok, Threads,
+  Facebook, X/Twitter, Telegram, YouTube, LinkedIn, GitHub, Reddit, Pinterest, Snapchat,
+  Tumblr, Bluesky, VK, Discord); мережі, які заблокували перевірку, показуються окремо.
+
 ## [1.2.0] — 2026-12-11
 
 ### Added

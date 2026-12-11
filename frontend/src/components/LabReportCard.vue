@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+
 import type { LabAlert, LabReport, RiskLevel } from '../api/types'
+import PaginationBar from './PaginationBar.vue'
 import RiskBadge from './RiskBadge.vue'
 
-defineProps<{ report: LabReport; target?: string }>()
+const props = defineProps<{ report: LabReport; target?: string }>()
 
 const riskLabels: Record<string, string> = {
   High: 'Високий',
@@ -10,6 +13,69 @@ const riskLabels: Record<string, string> = {
   Low: 'Низький',
   Informational: 'Інформаційний',
 }
+
+const riskRank: Record<string, number> = {
+  informational: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  unknown: 1,
+}
+
+const page = ref(1)
+const pageSize = ref(25)
+const sortMode = ref<'safe' | 'danger' | 'name'>('safe')
+const expanded = ref<Set<string>>(new Set())
+
+const totalAlerts = computed(() =>
+  Object.values(props.report.counts).reduce((sum, value) => sum + value, 0),
+)
+
+const sortedCounts = computed(() =>
+  Object.entries(props.report.counts).sort(
+    ([left], [right]) =>
+      (riskRank[left.toLowerCase()] ?? riskRank.unknown) -
+      (riskRank[right.toLowerCase()] ?? riskRank.unknown),
+  ),
+)
+
+const orderedAlerts = computed(() => {
+  const items = props.report.alerts.map((alert, index) => ({
+    alert,
+    key: `${alert.plugin_id ?? alert.name}-${index}`,
+    index,
+  }))
+  items.sort((left, right) => {
+    if (sortMode.value === 'name') {
+      return left.alert.name.localeCompare(right.alert.name, 'uk')
+    }
+    const leftRank = riskRank[left.alert.risk.toLowerCase()] ?? riskRank.unknown
+    const rightRank = riskRank[right.alert.risk.toLowerCase()] ?? riskRank.unknown
+    const diff = leftRank - rightRank
+    if (diff !== 0) return sortMode.value === 'danger' ? -diff : diff
+    return left.index - right.index
+  })
+  return items
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(orderedAlerts.value.length / pageSize.value)))
+
+const pagedAlerts = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return orderedAlerts.value.slice(start, start + pageSize.value)
+})
+
+watch(
+  () => [props.report, pageSize.value, sortMode.value],
+  () => {
+    page.value = 1
+    expanded.value = new Set()
+  },
+)
+
+watch(totalPages, (value) => {
+  if (page.value > value) page.value = value
+})
 
 function alertLevel(risk: string): RiskLevel {
   const value = risk.toLowerCase()
@@ -37,6 +103,13 @@ function formatAlert(alert: LabAlert): string {
   return parts.join(' · ')
 }
 
+function toggle(key: string): void {
+  const next = new Set(expanded.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expanded.value = next
+}
+
 function printReport(): void {
   window.print()
 }
@@ -56,7 +129,7 @@ function printReport(): void {
 
     <div v-if="Object.keys(report.counts).length" class="lab-counts">
       <span
-        v-for="(count, risk) in report.counts"
+        v-for="[risk, count] in sortedCounts"
         :key="risk"
         class="audit-count"
         :class="countClass(String(risk))"
@@ -66,27 +139,96 @@ function printReport(): void {
     </div>
 
     <section class="report-section">
-      <h3>Сповіщення ZAP</h3>
+      <div class="result-toolbar">
+        <div>
+          <h3>Сповіщення ZAP</h3>
+          <p v-if="totalAlerts > report.alerts.length" class="muted small">
+            ZAP повернув {{ totalAlerts }} сповіщень; у таблиці доступні перші
+            {{ report.alerts.length }}.
+          </p>
+        </div>
+        <label v-if="report.alerts.length" class="toolbar-field">
+          <span>Сортування</span>
+          <select v-model="sortMode">
+            <option value="safe">Безпечні → небезпечні</option>
+            <option value="danger">Небезпечні → безпечні</option>
+            <option value="name">За назвою</option>
+          </select>
+        </label>
+      </div>
+
       <p v-if="report.alerts.length === 0" class="muted">
         ZAP не повернув сповіщень. Це не гарантує відсутності вразливостей.
       </p>
-      <ul v-else class="audit-check-list">
-        <li
-          v-for="(alert, index) in report.alerts"
-          :key="`${alert.plugin_id}-${index}`"
-          class="audit-check"
-        >
-          <RiskBadge :level="alertLevel(alert.risk)" compact />
-          <div>
-            <strong>{{ formatAlert(alert) }}</strong>
-            <span class="source-tag">{{ formatRisk(alert.risk) }}</span>
-            <span v-if="alert.confidence" class="source-tag">confidence {{ alert.confidence }}</span>
-            <p v-if="alert.url" class="break-all">{{ alert.url }}</p>
-            <p v-if="alert.description" class="muted">{{ alert.description }}</p>
-            <p v-if="alert.solution" class="muted">Рекомендація: {{ alert.solution }}</p>
-          </div>
-        </li>
-      </ul>
+
+      <template v-else>
+        <div class="alert-table-wrap">
+          <table class="alert-table">
+            <thead>
+              <tr>
+                <th>Ризик</th>
+                <th>Сповіщення</th>
+                <th>URL</th>
+                <th><span class="sr-only">Дії</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="item in pagedAlerts" :key="item.key">
+                <tr class="alert-row">
+                  <td>
+                    <span
+                      v-if="item.alert.risk.toLowerCase() === 'informational'"
+                      class="risk-badge risk-info compact"
+                    >
+                      Інформаційний
+                    </span>
+                    <RiskBadge v-else :level="alertLevel(item.alert.risk)" compact />
+                  </td>
+                  <td>
+                    <strong>{{ formatAlert(item.alert) }}</strong>
+                    <span v-if="item.alert.confidence" class="source-tag">
+                      confidence {{ item.alert.confidence }}
+                    </span>
+                  </td>
+                  <td class="break-all alert-url">
+                    <span v-if="item.alert.url">{{ item.alert.url }}</span>
+                    <span v-else class="muted">—</span>
+                  </td>
+                  <td class="alert-actions">
+                    <button
+                      class="link-button"
+                      type="button"
+                      :aria-expanded="expanded.has(item.key)"
+                      @click="toggle(item.key)"
+                    >
+                      {{ expanded.has(item.key) ? 'Згорнути' : 'Деталі' }}
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="expanded.has(item.key)" class="alert-details-row">
+                  <td colspan="4">
+                    <p v-if="item.alert.description">
+                      {{ item.alert.description }}
+                    </p>
+                    <p v-if="item.alert.solution" class="muted">
+                      Рекомендація: {{ item.alert.solution }}
+                    </p>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <PaginationBar
+          v-model:page="page"
+          v-model:page-size="pageSize"
+          :total-pages="totalPages"
+          :total="report.alerts.length"
+          :page-sizes="[10, 25, 50, 100]"
+          item-label="сповіщень"
+        />
+      </template>
     </section>
 
     <section class="report-section">

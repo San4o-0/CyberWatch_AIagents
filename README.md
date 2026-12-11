@@ -104,6 +104,14 @@ docker compose exec backend python -m app.seed
 синтетичні записи з [data/snapshot/services.json](data/snapshot/services.json), а кожен звіт
 позначено як «оцінка за знімком». Деталі й сценарії — у [data/README.md](data/README.md).
 
+На ноутбуці з обмеженою пам'яттю використовуйте полегшений профіль: усі функції
+залишаються, але допоміжні контейнери мають менші ліміти RAM. Lab-профіль у нього
+не входить.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.lite.yml up -d
+```
+
 У звичайному запуску назовні відкритий лише `127.0.0.1:8080`. Порти backend `8000`
 і ZAP `8090` не публікуються; вони доступні всередині Docker-мережі. Для прямого
 доступу до них під час розробки є окремий override:
@@ -211,8 +219,11 @@ ZAP перевіряється наживо через `/lab/status`; якщо �
 ## Перевірка нікнейма
 
 Сторінка **Сканер → Нікнейм** і чат (`Перевір нікнейм soxoj`) запускають Maigret:
-він перевіряє популярні сайти (типово топ-50 за рангом) і показує публічні профілі,
-посилання та категорії. Результат зберігається в історії як `username`.
+він перевіряє популярні сайти (типово топ-100 за рангом), а також окремо Instagram,
+TikTok, Threads, Facebook, X/Twitter, Telegram, YouTube, LinkedIn, GitHub, Reddit,
+Pinterest, Snapchat, Tumblr, Bluesky, VK і Discord. Показує публічні профілі, посилання
+та категорії; мережі, які заблокували автоматичну перевірку, виводяться окремим списком
+«Не вдалося перевірити». Результат зберігається в історії як `username`.
 
 - Нікнейм не є доказом належності акаунта людині; звіт це прямо зазначає.
 - Перевірка надсилає нікнейм на багато сторонніх сайтів. Використовуйте її для власного
@@ -220,8 +231,9 @@ ZAP перевіряється наживо через `/lab/status`; якщо �
 - Ліміт — 5 перевірок/год на користувача, кеш — 24 год.
 - Maigret не замінює HIBP: він не перевіряє витоки, а лише наявність профілів.
 
-Налаштування Maigret — у `mcp.env` (див. `mcp.env.example`): `MAIGRET_TOP_SITES`,
-`MAIGRET_TIMEOUT_S`, `MAIGRET_EXCLUDED_TAGS`, `MAIGRET_HARD_TIMEOUT_S`.
+Налаштування Maigret — у `mcp.env` (див. `mcp.env.example`): `MAIGRET_TOP_SITES`
+(типово 100), `MAIGRET_TIMEOUT_S`, `MAIGRET_MAX_CONNECTIONS`, `MAIGRET_HARD_TIMEOUT_S`
+(типово 20 с), `MAIGRET_MAX_ACCOUNTS` (типово 200) і `MAIGRET_EXCLUDED_TAGS`.
 
 ## Поради з кібергігієни
 

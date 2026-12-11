@@ -482,7 +482,16 @@ class AgentRunner:
     ) -> None:
         if not self.model.available:
             return
-        tools = model_tool_specs(intent)
+        disabled_servers = {
+            name
+            for name, state in getattr(self.hub, "status", {}).items()
+            if state in {"disabled", "unavailable"}
+        }
+        tools = [
+            spec
+            for spec in model_tool_specs(intent)
+            if TOOLS[spec["function"]["name"]].server not in disabled_servers
+        ]
         if not tools:
             return
 

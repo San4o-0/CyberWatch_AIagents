@@ -38,6 +38,12 @@ class UsernameAccount(BaseModel):
     rank: int | None = None
 
 
+class UsernameUnresolved(BaseModel):
+    site: str
+    status: str | None = None
+    rank: int | None = None
+
+
 class Report(BaseModel):
     risk_level: RiskLevel
     summary: str
@@ -52,6 +58,7 @@ class Report(BaseModel):
     accounts: list[UsernameAccount] = Field(default_factory=list)
     account_count: int | None = None
     account_source: str | None = None
+    username_unresolved: list[UsernameUnresolved] = Field(default_factory=list)
 
 
 class PendingActionOut(BaseModel):

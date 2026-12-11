@@ -8,7 +8,13 @@ from app.analysis.abuse import contains_profanity
 from app.analysis.message_cues import CUE_LABELS
 from app.analysis.risk_score import Impact, RiskResult, RiskSignal
 from app.enums import CheckKind, RiskLevel
-from app.schemas.chat import BreachItem, Finding, Report, UsernameAccount
+from app.schemas.chat import (
+    BreachItem,
+    Finding,
+    Report,
+    UsernameAccount,
+    UsernameUnresolved,
+)
 
 DEFAULT_LIMITATIONS = (
     "Перевірка спирається на зовнішні бази та не гарантує виявлення всіх загроз. "
@@ -248,9 +254,9 @@ def _breach_fields(
 
 def _username_fields(
     username_signal: RiskSignal | None,
-) -> tuple[list[UsernameAccount], int | None, str | None]:
+) -> tuple[list[UsernameAccount], int | None, str | None, list[UsernameUnresolved]]:
     if username_signal is None:
-        return [], None, None
+        return [], None, None, []
     accounts_raw = username_signal.value.get("accounts")
     items: list[UsernameAccount] = []
     if isinstance(accounts_raw, list):
@@ -270,8 +276,25 @@ def _username_fields(
                     rank=rank if isinstance(rank, int) else None,
                 )
             )
+    unresolved_items: list[UsernameUnresolved] = []
+    unresolved_raw = username_signal.value.get("unresolved")
+    if isinstance(unresolved_raw, list):
+        for item in unresolved_raw:
+            if not isinstance(item, dict):
+                continue
+            site = str(item.get("site") or "").strip()
+            if not site:
+                continue
+            rank = item.get("rank")
+            unresolved_items.append(
+                UsernameUnresolved(
+                    site=site,
+                    status=str(item["status"]) if item.get("status") is not None else None,
+                    rank=rank if isinstance(rank, int) else None,
+                )
+            )
     count = _optional_int(username_signal.value.get("count"))
-    return items, count, username_signal.source
+    return items, count, username_signal.source, unresolved_items
 
 
 def template_report(
@@ -338,7 +361,7 @@ def template_report(
         None,
     )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
-    accounts, account_count, account_source = _username_fields(username_signal)
+    accounts, account_count, account_source, username_unresolved = _username_fields(username_signal)
     if kind is CheckKind.EMAIL and result.sources_answered:
         if breach_source is None:
             breach_source = _email_source(result)
@@ -531,6 +554,7 @@ def template_report(
         accounts=accounts,
         account_count=account_count,
         account_source=account_source,
+        username_unresolved=username_unresolved,
     )
 
 
@@ -629,7 +653,7 @@ def validate_explanation(
         None,
     )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
-    accounts, account_count, account_source = _username_fields(username_signal)
+    accounts, account_count, account_source, username_unresolved = _username_fields(username_signal)
     if email_signal is None and sources:
         breach_source = next(
             (candidate for candidate in ("XposedOrNot", "HIBP") if candidate in sources),
@@ -654,4 +678,5 @@ def validate_explanation(
         accounts=accounts,
         account_count=account_count,
         account_source=account_source,
+        username_unresolved=username_unresolved,
     )

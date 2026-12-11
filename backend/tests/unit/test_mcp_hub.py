@@ -72,6 +72,19 @@ async def test_start_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(hub.status.values()) == {"stopped"}
 
 
+def test_mcp_servers_setting_is_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "mcp_servers", " virustotal, domain ,,virustotal ")
+    assert settings.enabled_mcp_servers == ("virustotal", "domain")
+
+
+def test_hub_keeps_only_known_and_selected_servers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "mcp_servers", "virustotal,domain,no-such-server")
+    hub = McpHub()
+    assert hub.configured_servers == ("virustotal", "domain")
+
+
 async def test_tool_error_flag() -> None:
     hub = McpHub()
     hub._clients["virustotal"] = FakeClient(  # noqa: SLF001

@@ -1,0 +1,27 @@
+# Laptop / low-RAM profile.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.lite.yml up -d
+#
+# This keeps all product features enabled, but lowers the limits of the
+# supporting services. The lab profile (ZAP + Juice Shop) is intentionally not
+# part of this file: it is the heaviest part and should be started separately.
+#
+# To save more RAM at the cost of features, trim LITE_MCP_SERVERS, for example:
+#   LITE_MCP_SERVERS=virustotal,urlscan,hibp,domain
+services:
+  postgres:
+    mem_limit: 320m
+
+  backend:
+    mem_limit: 768m
+    environment:
+      # LITE_MCP_SERVERS avoids inheriting MCP_SERVERS from .env.
+      MCP_SERVERS: ${LITE_MCP_SERVERS:-virustotal,urlscan,hibp,domain,username,triage}
+      MAX_UPLOAD_MB: ${LITE_MAX_UPLOAD_MB:-150}
+
+  analyzer:
+    mem_limit: 512m
+
+  frontend:
+    mem_limit: 48m

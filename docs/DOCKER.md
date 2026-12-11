@@ -39,6 +39,7 @@ Copy-Item mcp.env.example mcp.env
 ```powershell
 cd CyberWatch_AIagents
 docker compose config --quiet
+docker compose -f docker-compose.yml -f docker-compose.lite.yml config --quiet
 docker compose --profile lab config --quiet
 ```
 
@@ -77,6 +78,71 @@ cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
+## Ноутбук і мало RAM
+
+Стандартний запуск (`docker compose up -d`) не піднімає lab-профіль. ZAP і Juice Shop
+стартують лише з `--profile lab` — саме вони займають найбільше пам'яті.
+
+Полегшений режим з усім функціоналом, але меншими лімітами допоміжних сервісів:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.lite.yml up -d
+```
+
+У ньому працюють UI, API, PostgreSQL, analyzer і всі MCP-сервери
+(`virustotal`, `urlscan`, `hibp`, `domain`, `username`, `triage`). Тобто перевірка
+нікнеймів, файлів, пошти й URL не вимикається. Triage запрацює лише після
+додавання `TRIAGE_API_KEY` у `mcp.env`; без ключа він чесно показує, що не
+налаштований.
+
+Якщо RAM зовсім мало, можна прибрати окремі сервери:
+
+```env
+# без Maigret і Triage
+LITE_MCP_SERVERS=virustotal,urlscan,hibp,domain
+```
+
+Або змінити ліміт завантаження (типово 150 МБ, як у повному профілі):
+
+```env
+LITE_MAX_UPLOAD_MB=64
+```
+
+Якщо аналізуєте великі архіви, підніміть `mem_limit` для `analyzer` у
+`docker-compose.lite.yml` з 512m до 768m, як у повному профілі.
+
+Ще агресивніше — взагалі без MCP-серверів (застосунок працює в чесному режимі
+деградації, лише локальні перевірки й історія):
+
+```env
+MCP_AUTOSTART=false
+```
+
+Перевірити фактичне споживання:
+
+```powershell
+docker stats --no-stream
+```
+
+Ліміти в `docker-compose.yml` уже задані: PostgreSQL 384 МБ, backend 768 МБ,
+analyzer 768 МБ, frontend 64 МБ. Для полегшеного профілю — 320/768/512/48 МБ.
+Якщо Docker Desktop на Windows сам з'їдає пам'ять, обмежте WSL2 у
+`%USERPROFILE%\.wslconfig`:
+
+```ini
+[wsl2]
+memory=4GB
+processors=4
+swap=2GB
+```
+
+Для lab-профілю з ZAP підніміть `memory` до `6GB`, але тоді закрийте зайві
+застосунки у Windows.
+
+Після зміни файлу: `wsl --shutdown`, потім перезапустіть Docker Desktop.
+
+Логи контейнерів обмежені 10 МБ × 3 файли, щоб `docker` не роздував диск.
+
 ## Вхід через GitHub і Google
 
 Кнопки з'являються на сторінці входу, лише коли в `.env` заповнені ключі відповідного сервісу.
@@ -108,7 +174,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 Сервіс `analyzer` розбирає завантажені файли без запуску. Він підключений лише до внутрішньої
 мережі `analysis` (без виходу в інтернет), працює з файловою системою лише для читання, без
-root і Linux-привілеїв, з лімітами 1 ГБ RAM, 1 CPU і 64 процеси. Backend тримає файли
+root і Linux-привілеїв, з лімітами 768 МБ RAM, 0.75 CPU і 64 процеси. Backend тримає файли
 тільки в `tmpfs`-карантині `/quarantine` з `noexec`.
 
 Пісочниця Triage (динамічний аналіз у VM): зареєструйтеся на tria.ge, скопіюйте API key і

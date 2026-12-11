@@ -433,13 +433,15 @@ def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
 
 def username_signals(data: dict[str, Any]) -> list[RiskSignal]:
     accounts = data.get("accounts")
-    if not isinstance(accounts, list) or not accounts:
+    unresolved = data.get("unresolved")
+    has_unresolved = isinstance(unresolved, list) and bool(unresolved)
+    if (not isinstance(accounts, list) or not accounts) and not has_unresolved:
         return []
 
     cleaned: list[dict[str, Any]] = []
     tags: set[str] = set()
     seen_urls: set[str] = set()
-    for item in accounts[:50]:
+    for item in (accounts if isinstance(accounts, list) else [])[:200]:
         if not isinstance(item, dict):
             continue
         site = str(item.get("site") or "").strip()
@@ -462,7 +464,7 @@ def username_signals(data: dict[str, Any]) -> list[RiskSignal]:
                 "rank": rank if isinstance(rank, int) else None,
             }
         )
-    if not cleaned:
+    if not cleaned and not has_unresolved:
         return []
 
     reported = data.get("count")
@@ -475,7 +477,8 @@ def username_signals(data: dict[str, Any]) -> list[RiskSignal]:
             Impact.MEDIUM if sensitive else Impact.LOW,
             {
                 "count": count,
-                "accounts": cleaned[:20],
+                "accounts": cleaned[:200],
+                "unresolved": data.get("unresolved") or [],
                 "sites": [item["site"] for item in cleaned[:10]],
                 "categories": sorted(tags)[:20],
                 "sensitive_categories": sensitive,

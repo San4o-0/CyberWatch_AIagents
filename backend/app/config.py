@@ -49,6 +49,9 @@ class Settings(BaseSettings):
 
     mcp_env_file: str = "../mcp.env"
     mcp_autostart: bool = True
+    # Comma-separated subset of the known MCP servers. Fewer servers use less
+    # RAM; unknown names are ignored by McpHub.
+    mcp_servers: str = "virustotal,urlscan,hibp,domain,username,triage"
 
     lab_mode: bool = False
     # Only prefills the UI; the lab target allowlist is disabled.
@@ -73,6 +76,11 @@ class Settings(BaseSettings):
     service_cache_ttl_hours: int = 24
     max_context_messages: int = 10
     pending_action_ttl_minutes: int = 30
+
+    @property
+    def enabled_mcp_servers(self) -> tuple[str, ...]:
+        names = (part.strip().lower() for part in self.mcp_servers.split(","))
+        return tuple(dict.fromkeys(name for name in names if name))
 
     @property
     def model_enabled(self) -> bool:

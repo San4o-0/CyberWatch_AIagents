@@ -4,7 +4,7 @@ import asyncio
 import logging
 from functools import lru_cache
 from importlib.resources import files
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
@@ -21,6 +21,27 @@ MAIGRET_LOGGER = logging.getLogger("maigret")
 
 SOURCE = "Maigret"
 
+# These networks are checked even when they fall outside the top-N popularity
+# slice. They are the ones users ask about most often.
+PRIORITY_SITES = (
+    "Instagram",
+    "TikTok",
+    "Threads",
+    "Facebook",
+    "Twitter",
+    "Telegram",
+    "YouTube",
+    "LinkedIn",
+    "GitHub",
+    "Reddit",
+    "Pinterest",
+    "Snapchat",
+    "Tumblr",
+    "Bluesky",
+    "VK",
+    "Discord",
+)
+
 
 def _int_setting(name: str, default: int) -> int:
     try:
@@ -35,19 +56,19 @@ def _excluded_tags() -> list[str]:
 
 
 def _top_sites() -> int:
-    return _int_setting("MAIGRET_TOP_SITES", 50)
+    return _int_setting("MAIGRET_TOP_SITES", 100)
 
 
 def _max_accounts() -> int:
-    return _int_setting("MAIGRET_MAX_ACCOUNTS", 100)
+    return _int_setting("MAIGRET_MAX_ACCOUNTS", 200)
 
 
 def _timeout_s() -> int:
-    return _int_setting("MAIGRET_TIMEOUT_S", 4)
+    return _int_setting("MAIGRET_TIMEOUT_S", 5)
 
 
 def _hard_timeout_s() -> int:
-    return _int_setting("MAIGRET_HARD_TIMEOUT_S", 10)
+    return _int_setting("MAIGRET_HARD_TIMEOUT_S", 20)
 
 
 def _max_connections() -> int:
@@ -69,7 +90,9 @@ def _site_meta(sites: dict[str, Any]) -> dict[str, dict[str, Any]]:
     meta: dict[str, dict[str, Any]] = {}
     for name, site in sites.items():
         tags = getattr(site, "tags", None) or []
-        rank = getattr(site, "rank", None)
+        rank = getattr(site, "alexa_rank", None)
+        if not isinstance(rank, int):
+            rank = getattr(site, "rank", None)
         meta[str(name)] = {
             "tags": [str(tag) for tag in tags if str(tag).strip()],
             "rank": rank if isinstance(rank, int) else None,
@@ -96,6 +119,28 @@ def _looks_like_profile(url: str, username: str) -> bool:
     return True
 
 
+def _sites_for_search(db: Any, *, top: int, excluded_tags: list[str]) -> dict[str, Any]:
+    sites = cast(
+        dict[str, Any],
+        db.ranked_sites_dict(
+            top=top,
+            excluded_tags=excluded_tags,
+            disabled=False,
+        ),
+    )
+    known = db.sites_dict
+    excluded = {tag.lower() for tag in excluded_tags}
+    for name in PRIORITY_SITES:
+        site = known.get(name)
+        if site is None or name in sites or getattr(site, "disabled", False):
+            continue
+        tags = {str(tag).lower() for tag in (getattr(site, "tags", None) or [])}
+        if tags & excluded:
+            continue
+        sites[name] = site
+    return sites
+
+
 def _summarize_results(
     results: dict[str, Any],
     site_meta: dict[str, dict[str, Any]],
@@ -105,6 +150,7 @@ def _summarize_results(
     excluded_tags: list[str],
 ) -> dict[str, Any]:
     accounts: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
     answered = 0
     unknown = 0
     seen_urls: set[str] = set()
@@ -142,8 +188,24 @@ def _summarize_results(
             answered += 1
         else:
             unknown += 1
+            if str(name) in PRIORITY_SITES:
+                meta = site_meta.get(str(name), {})
+                unresolved.append(
+                    {
+                        "site": str(name),
+                        "status": _status_name(status),
+                        "rank": meta.get("rank"),
+                    }
+                )
 
     accounts.sort(
+        key=lambda item: (
+            item.get("rank") is None,
+            item.get("rank") or 0,
+            str(item.get("site") or "").casefold(),
+        )
+    )
+    unresolved.sort(
         key=lambda item: (
             item.get("rank") is None,
             item.get("rank") or 0,
@@ -155,6 +217,7 @@ def _summarize_results(
         "found": bool(accounts),
         "count": len(accounts),
         "accounts": accounts[:max_accounts],
+        "unresolved": unresolved,
         "checked": len(results),
         "answered": answered,
         "unknown": unknown,
@@ -171,7 +234,7 @@ async def _search(username: str) -> dict[str, Any]:
 
     db = _database()
     excluded = _excluded_tags()
-    sites = db.ranked_sites_dict(top=_top_sites(), excluded_tags=excluded)
+    sites = _sites_for_search(db, top=_top_sites(), excluded_tags=excluded)
     if not sites:
         raise ToolError(ToolErrorCode.UNAVAILABLE, "База сайтів Maigret порожня")
 

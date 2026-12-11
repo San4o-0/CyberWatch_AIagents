@@ -66,13 +66,22 @@ class McpHub:
             return None
         return store_for(path)
 
+    @property
+    def configured_servers(self) -> tuple[str, ...]:
+        selected = set(settings.enabled_mcp_servers)
+        return tuple(name for name in SERVER_MODULES if name in selected)
+
     async def start(self) -> None:
         if self._stack is not None:
             return
+        enabled = list(self.configured_servers)
+        self._status = {
+            name: ("stopped" if name in enabled else "disabled") for name in SERVER_MODULES
+        }
         if settings.data_snapshot_path:
             self._status = {name: "snapshot" for name in SERVER_MODULES}
             return
-        if not settings.mcp_autostart:
+        if not settings.mcp_autostart or not enabled:
             self._status = {name: "disabled" for name in SERVER_MODULES}
             return
 
@@ -83,10 +92,10 @@ class McpHub:
         env = os.environ.copy()
         env["MCP_ENV_FILE"] = str(env_file)
 
-        for name, module in SERVER_MODULES.items():
+        for name in enabled:
             params = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", module],
+                args=["-m", SERVER_MODULES[name]],
                 env=env,
                 cwd=str(BACKEND_ROOT),
             )

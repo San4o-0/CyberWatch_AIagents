@@ -72,7 +72,7 @@ const emailStatusText = computed(() => {
 })
 
 const usernameStatusText = computed(() => {
-  if (usernameLoading.value) return 'Maigret перевіряє публічні сайти. Це може зайняти до 15 секунд.'
+  if (usernameLoading.value) return 'Maigret перевіряє публічні сайти. Це може зайняти до 20 секунд.'
   if (usernameStatus.value === 'partial') return 'Частина сайтів не відповіла; результат може бути неповним.'
   if (usernameStatus.value === 'completed') return 'Перевірку завершено. Результат збережено в історії.'
   return ''

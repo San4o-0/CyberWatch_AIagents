@@ -38,6 +38,12 @@ export interface UsernameAccount {
   rank: number | null
 }
 
+export interface UsernameUnresolved {
+  site: string
+  status: string | null
+  rank: number | null
+}
+
 export interface Report {
   risk_level: RiskLevel
   summary: string
@@ -52,6 +58,7 @@ export interface Report {
   accounts?: UsernameAccount[]
   account_count?: number | null
   account_source?: string | null
+  username_unresolved?: UsernameUnresolved[]
 }
 
 export interface PendingAction {
