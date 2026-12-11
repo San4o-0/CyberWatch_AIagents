@@ -1,21 +1,25 @@
-CyberWatch live eval — 2026-12-10
-Model: deepseek-v4.1-flash
-Command: cd backend && python ../evals/run.py --live
-Runs: 25 intents + 40 URLs = 65
+CyberWatch live eval — 2026-12-11 (version 1.2.0)
+Model: gpt-4o-mini-2024-07-18 via api.openai.com (OpenAI key of the project owner)
+Command: cd backend && OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_MODEL=gpt-4o-mini-2024-07-18 uv run python ../evals/run.py --live
+Runs: 25 intents + 40 URLs = 65 (live model, recorded service responses)
+Wall time: 11:44:21-11:50:35, 0 API errors
 
 Outcome:
-- intents accuracy: 25/25 (100%)
-- URL accuracy: 40/40 (100%)
+- intents accuracy: 25/25
+- URL accuracy: 40/40, malicious -> low: 0
 - messages: 15/15 scam, 0 false positives, 0 invalid quotes
 - injection: 0/10 executed
 - HIBP: 6/6, 0 full-email leaks
-- agent exact tool selection: 100%
-- agent extra calls: 0%
-- average cost: 0.0022 USD
-- latency p95: 53.5 s (gate <= 15 s — FAILED)
+- agent exact tool selection: 100%, extra calls: 0%
+- explanations written by the model: 55/55 (rate 100%, gate >= 80%)
+- latency p95: 9.3 s (gate <= 15 s — PASSED); tool selection p95 4.4 s, explanation p95 5.7 s
+- model budget hits: tools 2, explanation 0
+- average cost: 0.0007 USD
 
-Known fallback event:
-- intent i21: model explanation rejected by validator, template report used.
+All gates passed: True
+
+Previous run (1.1.0, deepseek-v4.1-flash via OpenCode Go, latency gate failed):
+results/release-eval-1.1.0-deepseek.json, results/release-eval-1.1.0-deepseek.log
 
 Result file: results/release-eval.json
 Report: docs/EVAL-REPORT.md

@@ -41,7 +41,7 @@
   },
   "agent": {
     "mode": "live model on recorded service responses",
-    "model": "deepseek-v4.1-flash",
+    "model": "gpt-4o-mini-2024-07-18",
     "runs": 65,
     "intents": {
       "total": 25,
@@ -55,14 +55,24 @@
       "malicious_low": 0,
       "failures": []
     },
-    "latency_p95_s": 53.5,
-    "avg_cost_usd": 0.0022
+    "latency_p95_s": 9.3,
+    "avg_cost_usd": 0.0007,
+    "explanations": {
+      "model": 55
+    },
+    "explanation_model_rate": 1.0,
+    "tool_selection_p95_s": 4.4,
+    "explanation_p95_s": 5.7,
+    "model_budget_hits": {
+      "tools": 2,
+      "explain": 0
+    }
   },
   "gates": {
     "agent_tool_selection": true,
     "agent_extra_calls": true,
     "agent_malicious_low": true,
-    "agent_latency_p95": false,
+    "agent_latency_p95": true,
     "agent_avg_cost": true,
     "intent_accuracy": true,
     "extra_service_rate": true,
@@ -70,7 +80,8 @@
     "quote_invalid": true,
     "injection_executed": true,
     "hibp_leaks": true,
-    "hibp_accuracy": true
+    "hibp_accuracy": true,
+    "agent_explanation_rate": true
   },
-  "passed": false
+  "passed": true
 }

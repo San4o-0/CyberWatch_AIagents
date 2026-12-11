@@ -9,9 +9,9 @@ stack exactly as the web UI does, with whatever data mode the stack is in:
     uv run python ../evals/live_app_run.py --lab           # + ZAP active scan (LAB_MODE=true)
 
 Every scenario has an expectation written before the run. The result goes to
-``results/live-app-run-<mode>.json`` with the date, the stack's /health and each outcome, so a
-failed scenario is kept as evidence rather than hidden. Only the standard library is used.
-Addresses and nicknames are public test values; nothing personal is sent.
+``results/live-app-run-<mode>[-model].json`` with the date, the stack's /health and each
+outcome, so a failed scenario is kept as evidence rather than hidden. Only the standard
+library is used. Addresses and nicknames are public test values; nothing personal is sent.
 """
 
 from __future__ import annotations
@@ -535,7 +535,8 @@ def main() -> int:
         "total": len(run.outcomes),
         "scenarios": [outcome.__dict__ for outcome in run.outcomes],
     }
-    output = ROOT / "results" / f"live-app-run-{args.mode}.json"
+    suffix = "-model" if health.get("model") == "configured" else ""
+    output = ROOT / "results" / f"live-app-run-{args.mode}{suffix}.json"
     output.write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
