@@ -35,6 +35,9 @@
 | C20 | Зміна факту в даних | Режим знімка: для `library.example` `malicious` 0 → 5 | `low` → `high` без перезапуску; звіт позначено «оцінка за знімком від 2026-12-01» | Два `checks` з різним ризиком | так | `test_snapshot.py::test_changing_one_fact_changes_the_verdict`, [data/README.md](../data/README.md) |
 | C21 | Відсутній запис у знімку | URL, якого немає в `data/snapshot` | `unknown` / `partial`, не «безпечно» | `checks` зі статусом `partial` | так, якщо `low` | `test_snapshot.py` |
 | C22 | Модель відповідає повільно | Вибір інструментів або пояснення довше за бюджет 13 с | Вибір обривається, код збирає дані сам; пояснення → шаблон; статус `completed` | `agent_runs.steps` містить `model_budget` | ні | `test_agent_budget.py` |
+| C23 | Неіснуючий домен | `http://privat-bank24.com/login` (NXDOMAIN) | `high` (`lookalike_brand`, `domain_not_found`), **без** згоди на сканування | Без `pending_actions` | ні | `test_message_links.py::test_no_scan_consent_for_a_domain_that_does_not_exist`, `live_app_run.py` L03 |
+| C24 | Сервіс без ключа | URLScan без `URLSCAN_API_KEY` | Згода на URLScan не пропонується; згода на VirusTotal лишається | `pending_actions` лише `vt_submit_url` | ні | `test_message_links.py::test_no_consent_for_a_service_without_key` |
+| C25 | Квота VirusTotal | Кілька запитів поспіль | До 4 запитів за 61 с — одразу, далі очікування; ліміт провайдера не перевищено | — | ні | `tests/unit/test_rate_limit.py` |
 
 ## Критичні вимоги, що блокують випуск
 

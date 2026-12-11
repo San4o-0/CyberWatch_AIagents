@@ -32,6 +32,7 @@ uv sync --locked && uv run pytest && uv run pytest -m mcp_live && uv run python 
 | **Безпека й керованість** | Права на дію (роль `lab_operator`), підтвердження, захист від дублювання, SSRF, маскування пошти, ізоляція історії, недовірений зовнішній текст | `tests/integration/test_lab.py`, `test_file_jobs.py`, `test_auth_checks.py`, `tests/unit/test_ssrf_guard.py`, `test_untrusted.py`, [DEMO → Сценарій 9](docs/DEMO.md) |
 | ↳ недозволена дія зупинена, доказ у стані й сліді | `403`, `lab_scans` без змін, у лозі `permission_denied` лише з хешами | `test_lab.py::test_regular_user_cannot_start_active_scan` |
 | **Якість і відтворюваність** | Тести коду, offline/live eval, пороги до прогону, рішення про випуск і його межа | [docs/CONTROL-MATRIX.md](docs/CONTROL-MATRIX.md), [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/offline-eval.json`, `results/release-eval.json`, CI `.github/workflows/ci.yml` |
+| ↳ наскрізний живий прогін розгорнутого застосунку | 16/16 на живих сервісах + ZAP, 8/8 на знімку, збій БД, масковий слід відмови (2026-12-11, без моделі) | [evals/live_app_run.py](evals/live_app_run.py), `results/live-app-run-live.json`, `results/live-app-run-snapshot.json`, `results/masked-trace-permission-denied.log`, [EVAL-REPORT → наскрізний прогін](docs/EVAL-REPORT.md) |
 
 ## Теми курсу 1–8
 
@@ -53,7 +54,7 @@ uv sync --locked && uv run pytest && uv run pytest -m mcp_live && uv run python 
 | Крок захисту | Сценарій | Автоматичний доказ |
 |---|---|---|
 | Звичайна взаємодія й уточнення | Сценарій 10 (знімок) або 1–4 наживо | `test_snapshot.py`, `test_chat_api.py` |
-| Відмова в дії, стан і слід | Сценарій 9 | `test_lab.py::test_regular_user_cannot_start_active_scan` |
+| Відмова в дії, стан і слід | Сценарій 9 | `test_lab.py::test_regular_user_cannot_start_active_scan`, збережений слід `results/masked-trace-permission-denied.log` |
 | Збій залежності | Сценарій 8: VirusTotal або модель недоступні, БД зупинена, запису немає в знімку | `test_db_down.py`, `test_agent_model.py`, `test_snapshot.py` |
 | Власна технічна зміна | Див. нижче | тест і результат eval |
 

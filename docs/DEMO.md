@@ -42,8 +42,19 @@ uv run python ../evals/run.py --offline
 | до 1 хв | Питання | — |
 
 Якщо підводить мережа або провайдер моделі, показуйте режим знімка (сценарій 10) і збережені
-`results/offline-eval.json` / `results/release-eval.json` з датою й моделлю, позначивши їх
-як записані.
+результати з датою, позначивши їх як записані:
+- `results/live-app-run-live.json` — наскрізний прогін на живих сервісах і ZAP (16/16);
+- `results/live-app-run-snapshot.json` — прогін на знімку (8/8);
+- `results/masked-trace-permission-denied.log` — слід відмови;
+- `results/offline-eval.json` і `results/release-eval.json` — eval із датою й моделлю.
+
+Повторити наскрізний прогін на піднятому стеку:
+
+```bash
+cd CyberWatch_AIagents/backend
+uv run python ../evals/live_app_run.py --lab          # LAB_MODE=true, zap запущений
+uv run python ../evals/live_app_run.py --mode snapshot # DATA_SNAPSHOT_PATH задано
+```
 
 ## Сценарій 1. Нормальна робота
 

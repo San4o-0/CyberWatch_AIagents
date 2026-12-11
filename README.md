@@ -384,8 +384,11 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 
 Джерела, поля, актуальність і спосіб відтворення даних: [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).
 
-- VirusTotal Public API: 4 запити/хв, 500/день, лише некомерційне використання. У MCP-сервері
-  є інтервал між запитами, у backend — кеш 24 год.
+- VirusTotal Public API: 4 запити/хв, 500/день, лише некомерційне використання. MCP-сервер
+  тримає ковзне вікно «не більше 4 запитів за 61 с»: поки квота є, запити йдуть одразу, а не
+  з паузою 15 с між ними. У backend — кеш 24 год.
+- Згода на нове сканування не пропонується, якщо домен не існує (NXDOMAIN) або в сервісу
+  немає ключа (`vt_configured`, `urlscan_configured`), бо таке сканування однаково не вдалося б.
 - URLScan Free: 5 000 публічних / 1 000 unlisted / 50 приватних сканувань на день.
   Типово `unlisted`; тайм-аут результату 60 с із дочитуванням за uuid.
 - HIBP: тестовий ключ працює лише для `@hibp-integration-tests.com`; для справжніх адрес
@@ -417,6 +420,9 @@ uv run python ../evals/run.py --live
 ## Контрольні приклади та готовність до випуску
 
 - Матриця контрольних прикладів: [docs/CONTROL-MATRIX.md](docs/CONTROL-MATRIX.md).
+- Наскрізний прогін розгорнутого застосунку через його API — живі сервіси, ZAP і знімок:
+  `cd backend && uv run python ../evals/live_app_run.py [--lab | --mode snapshot]`, результати
+  в `results/live-app-run-live.json` і `results/live-app-run-snapshot.json`.
 - Звіт про оцінювання AI: [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 - Офлайн-гейт: `results/offline-eval.json` — пройдено.
 - Live-прогін моделі: `results/release-eval.json` — 65/65 запусків, точність 100 %,
