@@ -1,8 +1,8 @@
 {
   "kind": "end-to-end run of the deployed application",
   "mode": "live",
-  "started_at": "2026-12-11T09:52:24+00:00",
-  "finished_at": "2026-12-11T09:56:56+00:00",
+  "started_at": "2026-12-11T10:13:19+00:00",
+  "finished_at": "2026-12-11T10:16:27+00:00",
   "health": {
     "status": "ok",
     "version": "1.2.0",
@@ -28,8 +28,8 @@
   },
   "model": "configured",
   "model_note": "Explanations written by the live model",
-  "passed": 16,
-  "total": 16,
+  "passed": 24,
+  "total": 24,
   "scenarios": [
     {
       "id": "L01",
@@ -49,7 +49,7 @@
           "RDAP (посилання 1)"
         ],
         "warnings": [],
-        "trace_id": "7c07f62251344e40a05114013166c244",
+        "trace_id": "baee7a992a774f1facaf84ef1782bae8",
         "quotes": [
           "Терміново",
           "заблоковано",
@@ -58,7 +58,7 @@
           "Перейдіть за посиланням"
         ]
       },
-      "seconds": 8.6,
+      "seconds": 10.1,
       "note": ""
     },
     {
@@ -77,9 +77,9 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "6785dc71cd6d4f308e83fa31f22f296d"
+        "trace_id": "1733bd543ca049dcb38069d2de6bd5b3"
       },
-      "seconds": 5.3,
+      "seconds": 6.4,
       "note": ""
     },
     {
@@ -103,10 +103,10 @@
           "URLScan: збережених даних не знайдено",
           "RDAP: збережених даних не знайдено"
         ],
-        "trace_id": "e3202cf396bb4fb7968d1df98487b4a6",
+        "trace_id": "21ec7e8ae0f2411c8770ff9c9d38cd01",
         "pending_actions": []
       },
-      "seconds": 7.6,
+      "seconds": 7.1,
       "note": ""
     },
     {
@@ -120,7 +120,7 @@
         "signals": [],
         "sources": null,
         "warnings": [],
-        "trace_id": "64670f219b0744f8bee972ade9b94f0b"
+        "trace_id": "173458696090419f8c862f80f6913dfc"
       },
       "seconds": 0.0,
       "note": ""
@@ -146,9 +146,9 @@
           "VirusTotal (посилання 1): некоректні дані",
           "RDAP (посилання 1): збережених даних не знайдено"
         ],
-        "trace_id": "e075b4be76644140896fb9947ff66430"
+        "trace_id": "33e7ba2ac21d433d91996267cfe3efa9"
       },
-      "seconds": 7.8,
+      "seconds": 9.8,
       "note": ""
     },
     {
@@ -201,7 +201,7 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "7a431883327a403e96c05451ad5db9a4",
+        "trace_id": "6b15f245c44c4653937a547dd9b5b338",
         "target_display": "t***@example.com"
       },
       "seconds": 0.0,
@@ -222,7 +222,7 @@
           "Maigret"
         ],
         "warnings": [],
-        "trace_id": "3bd20368f9c14dd9b2805c60255a2dc9",
+        "trace_id": "abaef2addd2e4c40b69c16bfca43b0c8",
         "account_count": 12
       },
       "seconds": 0.0,
@@ -244,7 +244,7 @@
           "VirusTotal"
         ],
         "warnings": [],
-        "trace_id": "b2cb223c005b484bb8aa20b8377d9eac"
+        "trace_id": "200615ff8d6d487c92d8db4eafbb48be"
       },
       "seconds": 0.0,
       "note": ""
@@ -268,7 +268,7 @@
         "trace_id": null,
         "virustotal_state": null
       },
-      "seconds": 0.6,
+      "seconds": 0.5,
       "note": ""
     },
     {
@@ -283,13 +283,13 @@
           "state": "completed",
           "malicious": 0,
           "suspicious": 0,
-          "permalink": "https://www.virustotal.com/gui/file/4726001fa932c34ef03b1b05a650c082532ea36329f5eaadefe11d01a4a79976"
+          "permalink": "https://www.virustotal.com/gui/file/cc38d71dd1ea534008e7156c27db39b37e673c3e6d3f04d3098b2ef99030c089"
         },
         "risk": "low",
         "reused_same_job": true,
         "reused_flag": true
       },
-      "seconds": 168.5,
+      "seconds": 75.8,
       "note": ""
     },
     {
@@ -330,6 +330,130 @@
       "note": ""
     },
     {
+      "id": "L17",
+      "title": "Порада без перевірки об'єкта",
+      "expected": "текстова відповідь без звіту і без сервісів",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "reply": "Якщо зламали пошту, виконайте ці кроки:\n\n1. Змініть пароль на поштовому акаунті.\n2. Увімкніть двофакторну автентифікацію (2FA), якщо це можливо.\n3. Перевірте ак"
+      },
+      "seconds": 3.0,
+      "note": ""
+    },
+    {
+      "id": "L18",
+      "title": "Привітання й «що ти вмієш»",
+      "expected": "відповідь без перевірок",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "reply": "Вітаю! Я CyberWatch — помічник з кібербезпеки. Можу:\n• перевірити посилання або домен;\n• перевірити пошту у відомих витоках;\n• знайти публічні акаунти за нікней"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L19",
+      "title": "Одноразова пошта",
+      "expected": "сигнал одноразового домену, без повної адреси",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "low",
+        "signals": [
+          "email_disposable"
+        ],
+        "sources": [
+          "XposedOrNot",
+          "DNS"
+        ],
+        "warnings": [],
+        "trace_id": "289422b5db434602a8b267e9ea84328a"
+      },
+      "seconds": 0.4,
+      "note": ""
+    },
+    {
+      "id": "L20",
+      "title": "Історія: список і видалення",
+      "expected": "запис є, видалення 204, потім 404",
+      "passed": true,
+      "observed": {
+        "listed": 11,
+        "delete": 204,
+        "after": 404
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L21",
+      "title": "Пасивний аудит із дозволом на URLScan",
+      "expected": "200 без збою, навіть якщо ключа немає",
+      "passed": true,
+      "observed": {
+        "http": 200,
+        "status": "partial",
+        "warnings": [
+          "URLScan: сервіс недоступний"
+        ]
+      },
+      "seconds": 2.6,
+      "note": ""
+    },
+    {
+      "id": "L22",
+      "title": "Сторінки інтерфейсу",
+      "expected": "усі маршрути SPA віддають 200",
+      "passed": true,
+      "observed": {
+        "/": 200,
+        "/login": 200,
+        "/chat": 200,
+        "/scan": 200,
+        "/audit": 200,
+        "/tips": 200,
+        "/history": 200
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L23",
+      "title": "Службові метрики закриті ззовні",
+      "expected": "/api/metrics → 404 через nginx",
+      "passed": true,
+      "observed": {
+        "http": 404
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L24",
+      "title": "Стан ключів і сервісів",
+      "expected": "analyzer доступний; список того, що налаштовано",
+      "passed": true,
+      "observed": {
+        "model": "configured",
+        "virustotal_upload": true,
+        "triage": false,
+        "analyzer": true,
+        "oauth_providers": [],
+        "mcp_servers": {
+          "virustotal": "ok",
+          "urlscan": "ok",
+          "hibp": "ok",
+          "domain": "ok",
+          "username": "ok",
+          "triage": "ok"
+        }
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
       "id": "L16",
       "title": "Активний скан ZAP від оператора + повторний запуск",
       "expected": "200 з alerts; паралельний повтор тієї самої адреси → 409",
@@ -341,7 +465,7 @@
         "alerts": 200,
         "duplicate_http": 409
       },
-      "seconds": 65.5,
+      "seconds": 64.7,
       "note": ""
     }
   ]

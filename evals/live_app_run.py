@@ -390,6 +390,91 @@ def live_scenarios(run: Runner, api: Api, *, lab: bool) -> None:
         if status == 404:
             o.note = "lab вимкнений (LAB_MODE=false)"
 
+    @run.scenario(
+        "L17", "Порада без перевірки об'єкта", "текстова відповідь без звіту і без сервісів"
+    )
+    def _(o: Outcome) -> None:
+        status, body = chat(api, user, "Що робити, якщо зламали пошту?")
+        o.observed = {"status": body.get("status"), "reply": str(body.get("reply"))[:160]}
+        o.passed = status == 200 and not body.get("report") and len(str(body.get("reply"))) > 40
+
+    @run.scenario("L18", "Привітання й «що ти вмієш»", "відповідь без перевірок")
+    def _(o: Outcome) -> None:
+        status, body = chat(api, user, "Привіт! Що ти вмієш?")
+        o.observed = {"status": body.get("status"), "reply": str(body.get("reply"))[:160]}
+        o.passed = status == 200 and not body.get("report") and bool(body.get("reply"))
+
+    @run.scenario("L19", "Одноразова пошта", "сигнал одноразового домену, без повної адреси")
+    def _(o: Outcome) -> None:
+        email = "cyberwatch-demo@mailinator.com"
+        status, body = api.call("POST", "/breach/email", token=user, body={"email": email})
+        o.observed = report_view(body)
+        o.passed = (
+            status == 200
+            and any("disposable" in str(signal) for signal in o.observed["signals"])
+            and email not in json.dumps(body, ensure_ascii=False)
+        )
+
+    @run.scenario("L20", "Історія: список і видалення", "запис є, видалення 204, потім 404")
+    def _(o: Outcome) -> None:
+        status, checks = api.call("GET", "/checks", token=user)
+        target = checks[0]["id"] if status == 200 and checks else None
+        deleted, _ = api.call("DELETE", f"/checks/{target}", token=user)
+        after, _ = api.call("GET", f"/checks/{target}", token=user)
+        o.observed = {
+            "listed": len(checks) if status == 200 else status,
+            "delete": deleted,
+            "after": after,
+        }
+        o.passed = status == 200 and bool(checks) and deleted == 204 and after == 404
+
+    @run.scenario(
+        "L21", "Пасивний аудит із дозволом на URLScan", "200 без збою, навіть якщо ключа немає"
+    )
+    def _(o: Outcome) -> None:
+        status, body = api.call(
+            "POST", "/audit", token=user, body={"url": "https://example.org", "allow_urlscan": True}
+        )
+        o.observed = {
+            "http": status,
+            "status": body.get("status") if isinstance(body, dict) else body,
+            "warnings": (body.get("warnings") or [])[:3] if isinstance(body, dict) else None,
+        }
+        o.passed = status == 200
+
+    @run.scenario("L22", "Сторінки інтерфейсу", "усі маршрути SPA віддають 200")
+    def _(o: Outcome) -> None:
+        site = api.base.rsplit("/api", 1)[0]
+        codes = {}
+        for route in ("/", "/login", "/chat", "/scan", "/audit", "/tips", "/history"):
+            with urllib.request.urlopen(site + route, timeout=30) as response:
+                codes[route] = response.status
+        o.observed = codes
+        o.passed = set(codes.values()) == {200}
+
+    @run.scenario("L23", "Службові метрики закриті ззовні", "/api/metrics → 404 через nginx")
+    def _(o: Outcome) -> None:
+        status, _ = api.call("GET", "/metrics")
+        o.observed = {"http": status}
+        o.passed = status == 404
+
+    @run.scenario(
+        "L24", "Стан ключів і сервісів", "analyzer доступний; список того, що налаштовано"
+    )
+    def _(o: Outcome) -> None:
+        _, options = api.call("GET", "/files/options", token=user)
+        _, auth = api.call("GET", "/auth/options")
+        _, health = api.call("GET", "/health")
+        o.observed = {
+            "model": health.get("model"),
+            "virustotal_upload": options.get("virustotal"),
+            "triage": options.get("triage"),
+            "analyzer": options.get("analyzer"),
+            "oauth_providers": [item.get("id") for item in auth.get("providers") or []],
+            "mcp_servers": health.get("mcp_servers"),
+        }
+        o.passed = bool(options.get("analyzer")) and health.get("database") == "ok"
+
     if not lab:
         return
     operator = api.login("operator@cyberwatch.com")
