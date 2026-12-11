@@ -97,6 +97,13 @@ def empty_url_responses() -> dict[str, Any]:
     }
 
 
+def explanation_result(steps: list[dict[str, Any]]) -> str | None:
+    found = [step for step in steps if step.get("type") == "explanation"]
+    assert len(found) == 1
+    assert isinstance(found[0].get("duration_ms"), int)
+    return found[0]["result"]
+
+
 async def test_model_message_keeps_consent_and_dedups_calls(db_session: AsyncSession) -> None:
     user = await make_user(db_session, "model-message@example.com")
     hub = FakeHub(empty_url_responses())
@@ -197,7 +204,7 @@ async def test_explanation_cost_is_accounted(db_session: AsyncSession) -> None:
     run = await stored_run(db_session, response.run_id)
     assert run.tokens_in == 200
     assert float(run.cost_usd) == 0.0003
-    assert {"type": "explanation", "result": "model"} in run.steps
+    assert explanation_result(run.steps) == "model"
 
 
 async def test_rejected_explanation_uses_template_without_partial(
@@ -222,7 +229,7 @@ async def test_rejected_explanation_uses_template_without_partial(
     assert response.warnings == []
     assert "серйозні ознаки" in response.report.summary.lower()
     run = await stored_run(db_session, response.run_id)
-    assert {"type": "explanation", "result": "rejected"} in run.steps
+    assert explanation_result(run.steps) == "rejected"
 
 
 async def test_request_time_limit_stops_model(db_session: AsyncSession) -> None:

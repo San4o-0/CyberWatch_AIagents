@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     agent_max_model_steps: int = 4
     agent_request_timeout_s: int = 90
     agent_max_cost_usd: float = 0.02
+    # Wall-clock budget for all model calls in one request. Tool selection may use only the
+    # part above the explanation reserve; when a budget runs out the code-only path continues.
+    agent_model_budget_s: float = 13.0
+    agent_explain_reserve_s: float = 8.0
     tool_timeout_s: int = 15
     urlscan_poll_timeout_s: int = 60
     user_rate_limit_per_hour: int = 20

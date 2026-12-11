@@ -56,7 +56,17 @@
       "failures": []
     },
     "latency_p95_s": 0.1,
-    "avg_cost_usd": 0.0
+    "avg_cost_usd": 0.0,
+    "explanations": {
+      "template": 55
+    },
+    "explanation_model_rate": 0.0,
+    "tool_selection_p95_s": null,
+    "explanation_p95_s": null,
+    "model_budget_hits": {
+      "tools": 0,
+      "explain": 0
+    }
   },
   "gates": {
     "agent_tool_selection": true,

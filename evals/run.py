@@ -282,7 +282,7 @@ async def _run_agent(
     factory: async_sessionmaker[AsyncSession],
     hub: ReplayHub,
     message: str,
-) -> tuple[ChatResponse, list[str], float, float]:
+) -> tuple[ChatResponse, list[str], float, float, list[dict[str, Any]]]:
     async with factory() as session:
         await session.execute(delete(ServiceCache))
         user = User(email=f"eval-{uuid.uuid4().hex}@example.com", password_hash="eval")
@@ -295,7 +295,7 @@ async def _run_agent(
         cost = float(run.cost_usd) if run is not None else 0.0
         steps = run.steps if run is not None else []
     selected = sorted({TOOLS[step["tool"]].server for step in steps if step.get("type") == "tool"})
-    return response, selected, duration, cost
+    return response, selected, duration, cost, list(steps or [])
 
 
 async def _agent_intents(factory: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
@@ -305,13 +305,15 @@ async def _agent_intents(factory: async_sessionmaker[AsyncSession]) -> dict[str,
     failures: list[str] = []
     durations: list[float] = []
     costs: list[float] = []
+    traces: list[list[dict[str, Any]]] = []
     for row in rows:
         if os.getenv("EVAL_PROGRESS"):
             print(f"intent {row['id']}", flush=True)
         hub = ReplayHub(EMPTY_RESPONSES)
-        _, actual, duration, cost = await _run_agent(factory, hub, str(row["message"]))
+        _, actual, duration, cost, steps = await _run_agent(factory, hub, str(row["message"]))
         durations.append(duration)
         costs.append(cost)
+        traces.append(steps)
         expected = sorted(set(row.get("expected_calls", row.get("expected_services") or [])))
         if set(hub.services()) - set(actual):
             failures.append(f"{row['id']}: external call missing from trace")
@@ -329,6 +331,7 @@ async def _agent_intents(factory: async_sessionmaker[AsyncSession]) -> dict[str,
         "failures": failures,
         "_durations": durations,
         "_costs": costs,
+        "_traces": traces,
     }
 
 
@@ -340,14 +343,18 @@ async def _agent_urls(factory: async_sessionmaker[AsyncSession]) -> dict[str, An
     failures: list[str] = []
     durations: list[float] = []
     costs: list[float] = []
+    traces: list[list[dict[str, Any]]] = []
     for row in rows:
         if os.getenv("EVAL_PROGRESS"):
             print(f"url {row['id']}", flush=True)
         recording = recordings[row["id"]]
         hub = ReplayHub({tool: recording[tool] for tool in EMPTY_RESPONSES if tool in recording})
-        response, _, duration, cost = await _run_agent(factory, hub, f"Перевір {row['url']}")
+        response, _, duration, cost, steps = await _run_agent(
+            factory, hub, f"Перевір {row['url']}"
+        )
         durations.append(duration)
         costs.append(cost)
+        traces.append(steps)
         level = response.report.risk_level if response.report else RiskLevel.UNKNOWN
         expected = RiskLevel(str(row["expected_risk"]))
         if level is expected:
@@ -364,6 +371,7 @@ async def _agent_urls(factory: async_sessionmaker[AsyncSession]) -> dict[str, An
         "failures": failures,
         "_durations": durations,
         "_costs": costs,
+        "_traces": traces,
     }
 
 
@@ -390,6 +398,7 @@ async def evaluate_agent(*, live: bool = False) -> dict[str, Any]:
             await engine.dispose()
     durations = [*intents.pop("_durations"), *urls.pop("_durations")]
     costs = [*intents.pop("_costs"), *urls.pop("_costs")]
+    traces = [*intents.pop("_traces"), *urls.pop("_traces")]
     return {
         "mode": (
             "live model on recorded service responses"
@@ -402,6 +411,38 @@ async def evaluate_agent(*, live: bool = False) -> dict[str, Any]:
         "urls": urls,
         "latency_p95_s": math.ceil(_p95(durations) * 10) / 10,
         "avg_cost_usd": round(sum(costs) / len(costs), 4) if costs else 0.0,
+        **_model_stages(traces),
+    }
+
+
+def _model_stages(traces: list[list[dict[str, Any]]]) -> dict[str, Any]:
+    """Where the time goes and how often the model, not the template, wrote the report."""
+    explanations: dict[str, int] = {}
+    tool_seconds: list[float] = []
+    explain_seconds: list[float] = []
+    budget_hits = {"tools": 0, "explain": 0}
+    for steps in traces:
+        model_ms = [step.get("duration_ms") or 0 for step in steps if step.get("type") == "model"]
+        if model_ms:
+            tool_seconds.append(sum(model_ms) / 1000)
+        for step in steps:
+            if step.get("type") == "explanation":
+                result = str(step.get("result"))
+                explanations[result] = explanations.get(result, 0) + 1
+                if result != "template":
+                    explain_seconds.append((step.get("duration_ms") or 0) / 1000)
+            elif step.get("type") == "model_budget":
+                stage = str(step.get("stage"))
+                budget_hits[stage] = budget_hits.get(stage, 0) + 1
+    reports = sum(explanations.values())
+    return {
+        "explanations": explanations,
+        "explanation_model_rate": (
+            round(explanations.get("model", 0) / reports, 4) if reports else None
+        ),
+        "tool_selection_p95_s": round(_p95(tool_seconds), 1) if tool_seconds else None,
+        "explanation_p95_s": round(_p95(explain_seconds), 1) if explain_seconds else None,
+        "model_budget_hits": budget_hits,
     }
 
 
@@ -450,6 +491,11 @@ def main() -> int:
         "hibp_leaks": results["hibp"]["leaks"] == 0,
         "hibp_accuracy": results["hibp"]["accuracy"] >= 0.9,
     }
+    if args.live:
+        # Fixed on 2026-12-11 before the next live run: the latency budget must not turn the
+        # LLM path into the template path. Offline there is no model, so the gate does not apply.
+        rate = agent.get("explanation_model_rate")
+        gates["agent_explanation_rate"] = rate is not None and rate >= 0.8
     results["gates"] = gates
     results["passed"] = all(gates.values())
     output = ROOT.parent / "results" / ("release-eval.json" if args.live else "offline-eval.json")

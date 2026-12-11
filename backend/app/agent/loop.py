@@ -203,6 +203,8 @@ class AgentRunner:
         self._model_failed = False
         self._budget_hit = False
         self._deadline: float | None = None
+        self._model_deadline: float | None = None
+        self._explain_over_budget = False
         self._persist = True
 
     async def run(
@@ -213,6 +215,7 @@ class AgentRunner:
         conversation_id: uuid.UUID | None = None,
     ) -> ChatResponse:
         self._deadline = time.monotonic() + self.limits.request_timeout_s
+        self._model_deadline = time.monotonic() + self.limits.model_budget_s
         if not await database_available(session):
             return await self._run_without_database(session, user_id, message, conversation_id)
         if not await check_user_quota(session, user_id):
@@ -509,15 +512,19 @@ class AgentRunner:
             },
         ]
         seen: set[tuple[str, str]] = set()
+        offered = {spec["function"]["name"] for spec in tools}
         caller.actor = "model"
         try:
             for step in range(1, self.limits.max_model_steps + 1):
+                started = time.monotonic()
                 turn = await self._call_model(
                     lambda: self.model.chat(
                         messages,
                         tools=tools,
                         session_id=str(run.conversation_id or run.id),
-                    )
+                    ),
+                    stage="tools",
+                    run=run,
                 )
                 if turn is None:
                     break
@@ -530,6 +537,7 @@ class AgentRunner:
                         "tokens_in": turn.tokens_in,
                         "tokens_out": turn.tokens_out,
                         "cost_usd": round(turn.cost_usd, 6),
+                        "duration_ms": round((time.monotonic() - started) * 1000),
                     },
                 ]
                 messages.append(_assistant_message(turn))
@@ -543,6 +551,10 @@ class AgentRunner:
                     else:
                         messages.append(_tool_message(call.id, None, False, error))
                 if self._budget_hit or not executed:
+                    break
+                # Single-target checks: once every offered tool has run, another model turn
+                # cannot add a call (repeats are blocked), it would only cost time.
+                if intent is not Intent.MESSAGE and offered <= {name for name, _ in seen}:
                     break
         finally:
             caller.actor = "code"
@@ -629,11 +641,14 @@ class AgentRunner:
             collected.sources_answered,
             collected.sources_failed,
         )
+        explain_started = time.monotonic()
         report, explanation = await self._build_report(
             collected,
             risk,
             session_id=str(conversation.id),
+            run=run,
         )
+        explain_ms = round((time.monotonic() - explain_started) * 1000)
         warnings = [*collected.warnings]
 
         pending: list[PendingActionOut] = []
@@ -699,7 +714,7 @@ class AgentRunner:
         run.steps = [
             *(run.steps or []),
             *caller.trace,
-            {"type": "explanation", "result": explanation},
+            {"type": "explanation", "result": explanation, "duration_ms": explain_ms},
             {
                 "type": "result",
                 "kind": collected.kind.value,
@@ -731,6 +746,7 @@ class AgentRunner:
         risk: RiskResult,
         *,
         session_id: str,
+        run: AgentRun | None = None,
     ) -> tuple[Report, str]:
         template = template_report(risk, kind=collected.kind, warnings=collected.warnings)
         if not self.model.available:
@@ -746,9 +762,12 @@ class AgentRunner:
                 warnings=collected.warnings,
                 message_text=collected.message_text,
                 session_id=session_id,
-            )
+            ),
+            run=run,
         )
         if turn is None:
+            if self._explain_over_budget:
+                return template, "over_latency_budget"
             return template, "skipped_budget" if self._budget_hit else "unavailable"
         raw = parse_json_object(turn.content or "")
         report = (
@@ -847,29 +866,59 @@ class AgentRunner:
             target_display=target_display,
         )
 
-    async def _call_model(
-        self,
-        request: Callable[[], Awaitable[ModelTurn | None]],
-    ) -> ModelTurn | None:
-        remaining = (
-            self._deadline - time.monotonic()
+    def _remaining(self, stage: str) -> tuple[float, bool]:
+        """Seconds left for a model call and whether the soft model budget is the limit."""
+        now = time.monotonic()
+        request_left = (
+            self._deadline - now
             if self._deadline is not None
             else float(self.limits.request_timeout_s)
         )
-        if remaining <= 0 or self._cost_usd >= self.limits.max_cost_usd:
+        if self._model_deadline is None:
+            return request_left, False
+        model_left = self._model_deadline - now
+        if stage == "tools":
+            model_left -= self.limits.explain_reserve_s
+        if model_left < request_left:
+            return model_left, True
+        return request_left, False
+
+    async def _call_model(
+        self,
+        request: Callable[[], Awaitable[ModelTurn | None]],
+        *,
+        stage: str = "explain",
+        run: AgentRun | None = None,
+    ) -> ModelTurn | None:
+        remaining, soft = self._remaining(stage)
+        if self._cost_usd >= self.limits.max_cost_usd:
             self._budget_hit = True
             return None
-        try:
-            async with asyncio.timeout(remaining):
-                turn = await request()
-        except TimeoutError:
+        if remaining > 0:
+            try:
+                async with asyncio.timeout(remaining):
+                    turn = await request()
+            except TimeoutError:
+                turn = None
+            else:
+                if turn is None:
+                    self._model_failed = True
+                    return None
+                self._account(turn)
+                return turn
+        if soft:
+            self._model_budget_spent(stage, run)
+        else:
             self._budget_hit = True
-            return None
-        if turn is None:
-            self._model_failed = True
-            return None
-        self._account(turn)
-        return turn
+        return None
+
+    def _model_budget_spent(self, stage: str, run: AgentRun | None) -> None:
+        """Tool selection over budget: the code-only collection continues and the
+        explanation keeps its reserve. Explanation over budget: the template report is used."""
+        if run is not None:
+            run.steps = [*(run.steps or []), {"type": "model_budget", "stage": stage}]
+        if stage != "tools":
+            self._explain_over_budget = True
 
     def _account(self, turn: ModelTurn) -> None:
         self._tokens_in += turn.tokens_in
