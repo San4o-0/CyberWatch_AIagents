@@ -109,6 +109,7 @@ docker compose exec backend python -m app.seed
 не входить.
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.lite.yml up -d
 ```
 

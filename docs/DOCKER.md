@@ -86,6 +86,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 Полегшений режим з усім функціоналом, але меншими лімітами допоміжних сервісів:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.lite.yml up -d
 ```
 
@@ -121,6 +122,7 @@ MCP_AUTOSTART=false
 Перевірити фактичне споживання:
 
 ```powershell
+cd CyberWatch_AIagents
 docker stats --no-stream
 ```
 
