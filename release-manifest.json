@@ -1,12 +1,21 @@
-﻿{
+{
   "name": "CyberWatch",
-  "version": "1.1.0",
-  "release_date": "2026-12-10",
-  "git_tag": "v1.1.0",
+  "version": "1.2.0",
+  "release_date": "2026-12-11",
+  "git_tag": "v1.2.0",
   "release_status": "conditional",
   "release_blockers": [
-    "live model latency p95 53.5 s exceeds the 15 s gate"
+    "live model latency p95 53.5 s exceeded the 15 s gate on 1.1.0; the 1.2.0 model time budget has not been re-measured live yet"
   ],
+  "runtime": {
+    "python": "3.14.7",
+    "package_manager": "uv 0.12.14",
+    "dependency_locks": [
+      "backend/uv.lock",
+      "analyzer/uv.lock"
+    ],
+    "docker_base_image": "python:3.14.7-slim"
+  },
   "ai_model": {
     "provider": "OpenCode Go",
     "base_url": "https://opencode.ai/inference/go/openai/v1",
@@ -15,20 +24,35 @@
     "fallback": "deterministic template report without AI"
   },
   "prompt_version": "1.3.0",
-  "database_migration": "0005_file_jobs",
+  "agent_limits": {
+    "max_tool_calls": 8,
+    "max_model_steps": 4,
+    "request_timeout_s": 90,
+    "max_cost_usd": 0.02,
+    "model_budget_s": 13,
+    "explanation_reserve_s": 8
+  },
+  "database_migration": "0006_user_roles",
+  "data_modes": {
+    "live": "external APIs through MCP servers",
+    "snapshot": "DATA_SNAPSHOT_PATH=/snapshot/services.json — synthetic records in data/snapshot, nothing sent out, no cache, reports marked as snapshot estimates"
+  },
   "eval_results": {
     "offline": "results/offline-eval.json",
     "offline_status": "passed",
     "offline_note": "Synthetic fixtures; deterministic agent on recorded service responses.",
     "live": "results/release-eval.json",
     "live_log": "results/release-eval.log",
-    "live_status": "failed_latency_gate",
+    "live_status": "failed_latency_gate (1.1.0); not yet re-run on 1.2.0",
     "live_note": "Accuracy, safety and cost gates passed; latency p95 53.5 s > 15 s.",
-    "report": "docs/EVAL-REPORT.md"
+    "report": "docs/EVAL-REPORT.md",
+    "new_gates": {
+      "agent_explanation_rate": ">= 0.8 (live only, fixed 2026-12-11 before the next live run)"
+    }
   },
   "release_decision": {
     "deterministic_fallback": "release-ready",
-    "llm_path": "blocked by latency; disable with OPENAI_API_KEY unset"
+    "llm_path": "conditional: model time is capped at 13 s per request with template fallback; needs a live re-run to confirm latency and explanation rate; disable with OPENAI_API_KEY unset"
   },
   "files": {
     "sha256_endpoint": "/files/check",
@@ -37,20 +61,27 @@
     "job_endpoint": "/files/jobs/{job_id}",
     "analyzer": "isolated static analysis service with no internet access",
     "max_upload_mb": 150,
-    "external_submission": "VirusTotal and Triage only after explicit consent"
+    "external_submission": "VirusTotal and Triage only after explicit consent",
+    "duplicate_protection": "same user + same SHA-256 within 1 hour returns the existing job (reused: true)"
   },
   "lab": {
     "enabled_by_default": false,
     "allowlist_enforced": false,
-    "suggested_targets": ["http://juice-shop:3000"],
+    "suggested_targets": [
+      "http://juice-shop:3000"
+    ],
     "zap": "docker compose --profile lab up -d juice-shop zap",
     "email_breach_endpoint": "/breach/email",
-    "username_endpoint": "/username/check"
+    "username_endpoint": "/username/check",
+    "required_role": "lab_operator",
+    "confirmation_required": true,
+    "duplicate_protection": "409 while a scan of the same target by the same user is running"
   },
   "team": {
     "size": 2,
     "note": "Team of two, approved by the instructor."
   },
-  "demo_account": "demo@cyberwatch.com",
+  "demo_account": "demo@cyberwatch.com (role user)",
+  "operator_account": "operator@cyberwatch.com (role lab_operator)",
   "rollback": "git checkout v1.1.0 && docker compose up --build -d; restore DB dump if migrations are incompatible"
 }

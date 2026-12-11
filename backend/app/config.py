@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "CyberWatch API"
-    app_version: str = "1.0.0"
+    app_version: str = "1.2.0"
     environment: str = "development"
 
     database_url: str = "postgresql+asyncpg://cyberwatch:cyberwatch@localhost:5432/cyberwatch"

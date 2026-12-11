@@ -1,6 +1,6 @@
 [project]
 name = "cyberwatch-analyzer"
-version = "1.1.0"
+version = "1.2.0"
 description = "CyberWatch: isolated static analysis of uploaded files (no execution, no network)"
 requires-python = ">=3.14,<3.15"
 dependencies = [
