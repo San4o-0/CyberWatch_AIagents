@@ -77,3 +77,12 @@ def test_configured_base_url_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ModelClient()._get_client()
     assert client is not None
     assert str(client.base_url).rstrip("/") == "https://opencode.ai/inference/go/openai/v1"
+
+
+def test_markdown_is_turned_into_plain_text() -> None:
+    from app.agent.model import to_plain_text
+
+    text = "## Підсумок\n1. **SQL Injection** (високий)\n* Додайте __CSP__\n- Оновіть сервер"
+    assert to_plain_text(text) == (
+        "Підсумок\n1. SQL Injection (високий)\n• Додайте CSP\n• Оновіть сервер"
+    )

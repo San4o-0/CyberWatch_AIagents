@@ -50,3 +50,5 @@ class Intent(StrEnum):
     ADVICE = "advice"
     HISTORY = "history"
     SMALL_TALK = "small_talk"
+    FOLLOW_UP = "follow_up"
+    LAB_REPORT = "lab_report"

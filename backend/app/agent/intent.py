@@ -61,7 +61,38 @@ _CYBER_RE = re.compile(
     r"фішинг\w*|вірус\w*|злам\w*|акаунт\w*|банк\w*|картк\w*|грош\w*|переказ\w*|"
     r"двофактор\w*|https?|url|нікнейм\w*|username|юзернейм\w*|логін\w*|"
     r"смс|sms|повідомлен\w*|лист\w*|дзвін\w*|телефон\w*|"
-    r"кібер\w*|cyber\w*|smishing|phishing)",
+    r"кібер\w*|cyber\w*|smishing|phishing|"
+    r"вразлив\w*|ін'?єкц\w*|injection|\bsql\w*|\bxss\b|csrf|ddos|malware|"
+    r"шкідлив\w*|ransomware|вимагач\w*|троян\w*|шифрувальник\w*|антивірус\w*|\bvpn\b|"
+    r"firewall|брандмауер\w*|файрвол\w*|шифрув\w*|сертифікат\w*|\bssl\b|\btls\b|"
+    r"cookie\w*|\bкуки\b|хакер\w*|кібератак\w*|exploit\w*|експлойт\w*|owasp|сканер\w*|"
+    r"passkey|deepfake|діпфейк\w*|wi-?fi|вайфай\w*|роутер\w*|бекап\w*|\bzap\b|"
+    r"пентест\w*|pentest)",
+    re.IGNORECASE,
+)
+
+
+# Questions about an earlier result in the same chat. Anchored at the start so that a new
+# request that merely contains «чому» is not mistaken for a follow-up.
+_FOLLOW_UP_RE = re.compile(
+    r"^\s*(а\s+|і\s+|то\s+|ну\s+)?("
+    r"чому|навіщо|поясни\w*|простіше|детальніше|докладніше|тобто|"
+    r"що\s+це\s+(все\s+)?(означає|значить)|"
+    r"що\s+(мені\s+)?(тепер\s+|далі\s+)?(робити|тепер|далі)\s*\??\s*$|"
+    r"розкажи\s+(більше|детальніше|докладніше)|не\s+зрозумі\w*|а\s+якщо|"
+    r"(це|він|вона|воно|сайт|лист|файл)\s+(небезпечн\w*|безпечн\w*|погано|добре|шкідлив\w*)|"
+    r"можна\s+(відкривати|переходити|заходити|довіряти|вводити|натискати)|"
+    r"(звідки|як)\s+ти\s+(це\s+)?(знаєш|вирішив\w*|зрозумі\w*)"
+    r")",
+    re.IGNORECASE,
+)
+_GENERAL_QUESTION_RE = re.compile(r"(що\s+таке|як\s+працю\w*|що\s+означає\s+\w+)", re.IGNORECASE)
+_LAB_SCAN_RE = re.compile(
+    r"(скан\w*\s+(вразлив\w*|сайт\w*)|вразливост\w*|\bzap\b|lab-скан\w*|пентест\w*)",
+    re.IGNORECASE,
+)
+_LAB_RESULT_RE = re.compile(
+    r"(результат\w*|звіт\w*|останн\w*|\bмо(го|їх|ї|й)\b|що\s+(знайш\w*|показ\w*))",
     re.IGNORECASE,
 )
 
@@ -93,6 +124,12 @@ def detect_intent(message: str) -> Intent | None:
         return None
     if _HISTORY_RE.search(text):
         return Intent.HISTORY
+
+    has_target = bool(extract_links(text) or extract_email(text))
+    if not has_target and _LAB_SCAN_RE.search(text) and _LAB_RESULT_RE.search(text):
+        return Intent.LAB_REPORT
+    if not has_target and _FOLLOW_UP_RE.search(text) and not _GENERAL_QUESTION_RE.search(text):
+        return Intent.FOLLOW_UP
 
     email = extract_email(text)
     if email and _EMAIL_INTENT_RE.search(text):

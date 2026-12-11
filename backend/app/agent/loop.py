@@ -38,6 +38,7 @@ from app.agent.model import (
     ModelTurn,
     model_client,
     parse_json_object,
+    to_plain_text,
 )
 from app.agent.registry import TOOLS, allowed_tool_names, model_tool_specs
 from app.analysis.abuse import contains_profanity, is_repeat_request
@@ -47,9 +48,18 @@ from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskResult, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
 from app.config import settings
-from app.db.models import AgentRun, ChatMessage, Check, Conversation, PendingAction, Signal
+from app.db.models import (
+    AgentRun,
+    ChatMessage,
+    Check,
+    Conversation,
+    LabScan,
+    PendingAction,
+    Signal,
+)
 from app.db.session import DB_ERRORS, database_available, safe_rollback
 from app.enums import CheckKind, Intent, RiskLevel, RunStatus
+from app.lab.findings import lab_context, lab_template
 from app.mcp_client.client import McpHub, mcp_hub
 from app.observability import metrics
 from app.observability.logging import trace_id_var
@@ -153,6 +163,38 @@ def _small_talk_reply(message: str) -> str:
         "• підказати, що робити після фішингу чи зламу.\n"
         "Надішліть посилання, домен, пошту, нікнейм або текст повідомлення."
     )
+
+
+def _report_context(check: Check) -> dict[str, Any]:
+    """What the model may know about an earlier check: the stored, already masked report."""
+    report = check.report or {}
+    return {
+        "kind": check.kind,
+        "target": check.target_display,
+        "risk_level": check.risk_level,
+        "summary": report.get("summary"),
+        "findings": [
+            {"signal_id": item.get("signal_id"), "text": item.get("text")}
+            for item in (report.get("findings") or [])[:8]
+        ],
+        "recommendations": (report.get("recommendations") or [])[:5],
+        "limitations": report.get("limitations"),
+        "sources": report.get("sources"),
+    }
+
+
+def _follow_up_template(context: dict[str, Any]) -> str:
+    level = RISK_LABELS.get(RiskLevel(str(context.get("risk_level") or "unknown")), "невідомо")
+    lines = [f"Про попередню перевірку «{context.get('target')}»: рівень ризику — {level}."]
+    if context.get("summary"):
+        lines.append(str(context["summary"]))
+    reasons = [str(item["text"]) for item in context.get("findings") or [] if item.get("text")]
+    if reasons:
+        lines.append("Чому так: " + " ".join(reasons[:3]))
+    recommendations = context.get("recommendations") or []
+    if recommendations:
+        lines.append("Що зробити: " + str(recommendations[0]))
+    return "\n".join(lines)
 
 
 def _advice_template(message: str) -> str:
@@ -373,6 +415,16 @@ class AgentRunner:
                 )
             return await self._history_response(session, run, conversation, user_id)
 
+        if intent is Intent.LAB_REPORT:
+            return await self._lab_report_response(session, run, conversation, user_id, message)
+
+        if intent is Intent.FOLLOW_UP:
+            check = await self._latest_check(session, conversation.id, user_id)
+            if check is not None:
+                return await self._follow_up_response(run, conversation, check, message, history)
+            # Nothing to follow up on in this chat: answer it as a general question.
+            intent = Intent.ADVICE
+
         if intent is Intent.ADVICE:
             turn = (
                 await self._call_model(
@@ -385,7 +437,7 @@ class AgentRunner:
                 if self.model.available
                 else None
             )
-            reply = (turn.content or "").strip() if turn else ""
+            reply = to_plain_text(turn.content or "") if turn else ""
             if contains_profanity(reply):
                 logger.warning("Model advice contained profanity, using template")
                 reply = ""
@@ -891,6 +943,99 @@ class AgentRunner:
         if model_left < request_left:
             return model_left, True
         return request_left, False
+
+    async def _latest_check(
+        self, session: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID
+    ) -> Check | None:
+        if not self._persist:
+            return None
+        return await session.scalar(
+            select(Check)
+            .where(Check.user_id == user_id, Check.conversation_id == conversation_id)
+            .order_by(Check.created_at.desc())
+            .limit(1)
+        )
+
+    async def _follow_up_response(
+        self,
+        run: AgentRun,
+        conversation: Conversation,
+        check: Check,
+        message: str,
+        history: list[dict[str, str]],
+    ) -> ChatResponse:
+        context = _report_context(check)
+        turn = (
+            await self._call_model(
+                lambda: self.model.follow_up(
+                    message, context, history, session_id=str(conversation.id)
+                )
+            )
+            if self.model.available
+            else None
+        )
+        reply = to_plain_text(turn.content or "") if turn else ""
+        if contains_profanity(reply):
+            reply = ""
+        run.steps = [
+            *(run.steps or []),
+            {
+                "type": "follow_up",
+                "check_id": str(check.id),
+                "by": "model" if reply else "template",
+            },
+        ]
+        return self._response(
+            run, conversation, RunStatus.COMPLETED, reply or _follow_up_template(context)
+        )
+
+    async def _lab_report_response(
+        self,
+        session: AsyncSession,
+        run: AgentRun,
+        conversation: Conversation,
+        user_id: uuid.UUID,
+        message: str,
+    ) -> ChatResponse:
+        scan = (
+            await session.scalar(
+                select(LabScan)
+                .where(LabScan.user_id == user_id)
+                .order_by(LabScan.created_at.desc())
+                .limit(1)
+            )
+            if self._persist
+            else None
+        )
+        if scan is None:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.COMPLETED,
+                "У вас ще немає сканів вразливостей. Оператор лабораторії може запустити скан "
+                "на сторінці «Сканер → Вразливості сайту», після чого я поясню результат.",
+            )
+        report = scan.report or {}
+        context = lab_context(
+            scan.target_display, scan.status, scan.risk_level, list(report.get("alerts") or [])
+        )
+        turn = (
+            await self._call_model(
+                lambda: self.model.lab_explain(message, context, session_id=str(conversation.id))
+            )
+            if self.model.available
+            else None
+        )
+        reply = to_plain_text(turn.content or "") if turn else ""
+        if contains_profanity(reply):
+            reply = ""
+        run.steps = [
+            *(run.steps or []),
+            {"type": "lab_report", "scan_id": str(scan.id), "by": "model" if reply else "template"},
+        ]
+        return self._response(
+            run, conversation, RunStatus.COMPLETED, reply or lab_template(context)
+        )
 
     async def _call_model(
         self,
