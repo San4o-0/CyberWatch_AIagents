@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     demo_enabled: bool = True
     demo_email: str = "demo@cyberwatch.com"
+    demo_operator_email: str = "operator@cyberwatch.com"
     demo_password: str = "CyberWatch2026!"
 
     public_base_url: str = "http://127.0.0.1:8080"

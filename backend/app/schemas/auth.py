@@ -19,6 +19,7 @@ class UserOut(BaseModel):
 
     id: uuid.UUID
     email: EmailStr
+    role: str = "user"
     created_at: datetime
 
 

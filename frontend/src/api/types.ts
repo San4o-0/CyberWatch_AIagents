@@ -221,9 +221,12 @@ export interface LabDetail extends LabSummary {
   report: LabReport
 }
 
+export type UserRole = 'user' | 'lab_operator'
+
 export interface User {
   id: string
   email: string
+  role?: UserRole
   created_at: string
 }
 

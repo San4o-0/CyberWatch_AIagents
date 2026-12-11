@@ -1,4 +1,4 @@
-"""Create a deterministic demo account and a couple of history records.
+"""Create the demo account (role user), a lab operator and a couple of history records.
 
 Run after migrations:
 
@@ -15,7 +15,7 @@ from app.analysis.masking import hash_target
 from app.config import settings
 from app.db.models import Check, User
 from app.db.session import SessionLocal
-from app.enums import CheckKind, RiskLevel
+from app.enums import CheckKind, RiskLevel, UserRole
 from app.schemas.chat import Finding, Report
 from app.services.auth import hash_password
 
@@ -100,6 +100,21 @@ async def seed() -> None:
             )
         await session.commit()
         print("Demo checks are ready.")
+
+        operator_email = settings.demo_operator_email.strip().lower()
+        operator = await session.scalar(select(User).where(User.email == operator_email))
+        if operator is None:
+            session.add(
+                User(
+                    email=operator_email,
+                    password_hash=hash_password(settings.demo_password),
+                    role=UserRole.LAB_OPERATOR.value,
+                )
+            )
+            await session.commit()
+            print(f"Created lab operator: {operator_email} / {settings.demo_password}")
+        else:
+            print(f"Lab operator already exists: {operator_email} (role {operator.role})")
 
 
 if __name__ == "__main__":

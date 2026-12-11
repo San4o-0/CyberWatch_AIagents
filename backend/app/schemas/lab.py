@@ -10,6 +10,7 @@ from app.enums import RiskLevel, RunStatus
 
 class LabRequest(BaseModel):
     target: str = Field(min_length=1, max_length=2048)
+    confirmed: bool = False
 
 
 class LabAlert(BaseModel):

@@ -139,10 +139,10 @@ export const api = {
   getAudit: (id: string) => request<AuditDetail>(`/audits/${id}`),
   deleteAudit: (id: string) => request<void>(`/audits/${id}`, { method: 'DELETE' }),
   labStatus: () => request<LabStatus>('/lab/status'),
-  labScan: (target: string) =>
+  labScan: (target: string, confirmed: boolean) =>
     request<LabResponse>('/lab/scan', {
       method: 'POST',
-      body: JSON.stringify({ target }),
+      body: JSON.stringify({ target, confirmed }),
     }),
   listLabScans: () => request<LabSummary[]>('/lab/scans'),
   getLabScan: (id: string) => request<LabDetail>(`/lab/scans/${id}`),

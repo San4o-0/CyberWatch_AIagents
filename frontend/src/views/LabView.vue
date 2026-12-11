@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
+import { auth } from '../auth'
 import type { LabReport, Report, RunStatus } from '../api/types'
 import BreachCard from '../components/BreachCard.vue'
 import FileDeepCheck from '../components/FileDeepCheck.vue'
@@ -26,6 +27,8 @@ const report = ref<LabReport | null>(null)
 const warnings = ref<string[]>([])
 const status = ref<RunStatus | ''>('')
 const lastScanAt = ref('')
+const scanConfirmed = ref(false)
+const userRole = computed(() => auth.state.user?.role)
 
 const email = ref('')
 const emailLoading = ref(false)
@@ -95,7 +98,7 @@ async function loadStatus(): Promise<void> {
 }
 
 async function runScan(): Promise<void> {
-  if (!zapAvailable.value || !target.value.trim() || loading.value) return
+  if (!zapAvailable.value || !target.value.trim() || !scanConfirmed.value || loading.value) return
   loading.value = true
   error.value = ''
   warnings.value = []
@@ -103,7 +106,7 @@ async function runScan(): Promise<void> {
   report.value = null
   lastScanAt.value = ''
   try {
-    const response = await api.labScan(target.value.trim())
+    const response = await api.labScan(target.value.trim(), scanConfirmed.value)
     if (response.report) report.value = response.report
     warnings.value = response.warnings
     status.value = response.status
@@ -337,7 +340,7 @@ onMounted(loadStatus)
           <button
             class="primary-button"
             type="submit"
-            :disabled="loading || !zapAvailable || !target.trim()"
+            :disabled="loading || !zapAvailable || !target.trim() || !scanConfirmed"
           >
             {{
               loading
@@ -348,6 +351,18 @@ onMounted(loadStatus)
             }}
           </button>
         </form>
+
+        <label class="check-option">
+          <input v-model="scanConfirmed" type="checkbox" :disabled="loading" />
+          <span>
+            <strong>Я маю дозвіл власника системи на активне сканування.</strong> ZAP надсилатиме
+            атакувальні запити (SQLi, XSS тощо). Сканувати чужі сайти без дозволу незаконно.
+          </span>
+        </label>
+        <p v-if="userRole && userRole !== 'lab_operator'" class="muted small">
+          Ваш акаунт має роль «користувач». Активний скан дозволено лише ролі «оператор
+          лабораторії» — сервер відхилить запит і нічого не збереже.
+        </p>
 
         <div v-if="lastScanAt" class="lab-last-scan">
           <span class="muted small">Скан виконано: {{ formatDate(lastScanAt) }}</span>

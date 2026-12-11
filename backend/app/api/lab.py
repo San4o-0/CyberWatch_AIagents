@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
+from app.analysis.masking import hash_target
 from app.api.deps import CurrentUser, DbSession
 from app.config import settings
 from app.db.models import LabScan
-from app.enums import RiskLevel, RunStatus
+from app.enums import RiskLevel, RunStatus, UserRole
 from app.lab.runner import LabError, LabRunner
 from app.lab.targets import LabDisabledError, LabTargetError, default_targets, validate_target
 from app.lab.zap import ZapClient, ZapError
@@ -17,6 +19,26 @@ from app.schemas.lab import LabDetail, LabReport, LabRequest, LabResponse, LabSu
 from app.services.rate_limit import check_lab_quota
 
 router = APIRouter(prefix="/lab", tags=["lab"])
+logger = logging.getLogger("cyberwatch.lab")
+
+# Active scans currently running in this process, keyed by (user, target).
+_running_scans: set[tuple[uuid.UUID, str]] = set()
+
+
+def _deny(user_id: uuid.UUID, reason: str, target: str) -> None:
+    """Leave a masked trace: no e-mail and no raw target, only short hashes."""
+    logger.warning(
+        "lab scan denied",
+        extra={
+            "extra_fields": {
+                "event": "permission_denied",
+                "action": "lab_scan",
+                "reason": reason,
+                "user": hash_target(str(user_id))[:12],
+                "target": hash_target(target)[:12],
+            }
+        },
+    )
 
 
 def _summary(scan: LabScan) -> LabSummary:
@@ -68,6 +90,21 @@ async def run_lab_scan(
 ) -> LabResponse:
     if not settings.lab_mode:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab-режим вимкнений")
+    if user.role != UserRole.LAB_OPERATOR:
+        _deny(user.id, "role", payload.target)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Активний скан вразливостей дозволено лише ролі «оператор лабораторії». "
+                "Ваш акаунт може переглядати пасивні перевірки, але не атакувати сайти."
+            ),
+        )
+    if not payload.confirmed:
+        _deny(user.id, "not_confirmed", payload.target)
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail="Підтвердьте, що маєте дозвіл власника системи на активне сканування.",
+        )
     try:
         target = validate_target(payload.target)
     except LabDisabledError as exc:
@@ -81,12 +118,21 @@ async def run_lab_scan(
             detail="Перевищено ліміт lab-сканів на годину.",
             headers={"Retry-After": "3600"},
         )
+    key = (user.id, target)
+    if key in _running_scans:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Скан цієї адреси вже виконується. Дочекайтеся результату.",
+        )
+    _running_scans.add(key)
     try:
         return await LabRunner().run(session, user.id, target)
     except LabError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
+    finally:
+        _running_scans.discard(key)
 
 
 @router.get("/scans")

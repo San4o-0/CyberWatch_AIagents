@@ -10,6 +10,11 @@ class CheckKind(StrEnum):
     USERNAME = "username"
 
 
+class UserRole(StrEnum):
+    USER = "user"
+    LAB_OPERATOR = "lab_operator"
+
+
 class RiskLevel(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
