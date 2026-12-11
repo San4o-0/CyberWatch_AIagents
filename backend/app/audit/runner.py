@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.collection import ToolCaller
+from app.agent.collection import ERROR_TEXT, ToolCaller
 from app.agent.signals import (
     lookalike_signals,
     rdap_signals,
@@ -30,14 +30,6 @@ from app.enums import RiskLevel, RunStatus
 from app.mcp_client.client import McpHub, ToolResult, mcp_hub
 from app.observability.logging import trace_id_var
 from app.schemas.audit import AuditCheck, AuditReport, AuditResponse, CheckStatus
-
-ERROR_TEXT = {
-    "rate_limited": "перевищено ліміт запитів",
-    "unavailable": "сервіс недоступний",
-    "timeout": "тайм-аут",
-    "not_found": "даних не знайдено",
-    "invalid_input": "некоректні дані",
-}
 
 
 class AuditRefusedError(ValueError):

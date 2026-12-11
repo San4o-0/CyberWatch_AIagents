@@ -34,7 +34,7 @@ def _base_url() -> str:
 def _headers() -> dict[str, str]:
     key = load_api_key("TRIAGE_API_KEY")
     if not key:
-        raise ToolError(ToolErrorCode.UNAVAILABLE, "Triage недоступний: не налаштовано ключ API")
+        raise ToolError(ToolErrorCode.NOT_CONFIGURED, "Triage недоступний: не налаштовано ключ API")
     return {"Authorization": f"Bearer {key}"}
 
 

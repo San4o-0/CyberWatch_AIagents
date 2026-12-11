@@ -50,6 +50,7 @@ MESSAGE_BUDGET_WARNING = (
 ERROR_TEXT = {
     "rate_limited": "перевищено ліміт запитів",
     "unavailable": "сервіс недоступний",
+    "not_configured": "сервіс не підключено (немає ключа API)",
     "timeout": "тайм-аут",
     "not_found": "даних не знайдено",
     "invalid_input": "некоректні дані",

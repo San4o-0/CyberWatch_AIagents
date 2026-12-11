@@ -24,13 +24,18 @@ def _headers(*, required: bool = True) -> dict[str, str]:
         return {"API-Key": key}
     if required:
         raise ToolError(
-            ToolErrorCode.UNAVAILABLE,
+            ToolErrorCode.NOT_CONFIGURED,
             "URLScan недоступний: не налаштовано ключ API",
         )
     return {}
 
 
 def _error(exc: ToolError) -> dict[str, object]:
+    if exc.status_code in {401, 403} and not load_api_key("URLSCAN_API_KEY"):
+        # Since 2026 urlscan.io answers many unauthenticated calls with 401/403: a setup gap.
+        return error_payload(
+            ToolErrorCode.NOT_CONFIGURED, "URLScan потребує ключ API для цього запиту"
+        )
     return error_payload(exc.code, str(exc), retry_after=exc.retry_after)
 
 

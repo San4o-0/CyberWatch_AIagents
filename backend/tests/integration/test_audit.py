@@ -215,3 +215,26 @@ async def test_audit_api(
     deleted = await api_client.delete(f"/audits/{audit_id}", headers=headers)
     assert deleted.status_code == 204
     assert (await api_client.get(f"/audits/{audit_id}", headers=headers)).status_code == 404
+
+
+@pytest.mark.parametrize(("configured", "expected"), [(True, True), (False, False), (None, False)])
+async def test_audit_options_report_urlscan_key(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    configured: bool | None,
+    expected: bool,
+) -> None:
+    from app.api import audit as audit_api
+
+    data = {} if configured is None else {"urlscan_configured": {"configured": configured}}
+    monkeypatch.setattr(audit_api, "mcp_hub", FakeHub(data))
+    token = (
+        await api_client.post(
+            "/auth/register", json={"email": "audit-opts@example.com", "password": "StrongPass123!"}
+        )
+    ).json()["access_token"]
+
+    response = await api_client.get("/audit/options", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert response.json() == {"urlscan": expected}

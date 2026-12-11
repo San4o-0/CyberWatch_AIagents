@@ -31,7 +31,7 @@ def _headers() -> dict[str, str]:
     key = load_api_key("VIRUSTOTAL_API_KEY")
     if not key:
         raise ToolError(
-            ToolErrorCode.UNAVAILABLE,
+            ToolErrorCode.NOT_CONFIGURED,
             "VirusTotal недоступний: не налаштовано ключ API",
         )
     return {"x-apikey": key}

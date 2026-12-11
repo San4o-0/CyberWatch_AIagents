@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 
 import { api, errorMessage } from '../api/client'
 import type { AuditReport, ScanResult } from '../api/types'
@@ -8,6 +8,7 @@ import ScanResultCard from '../components/ScanResult.vue'
 
 const url = ref('https://example.com')
 const allowUrlscan = ref(false)
+const urlscanReady = ref<boolean | null>(null)
 const loading = ref(false)
 const error = ref('')
 const target = ref('')
@@ -15,6 +16,14 @@ const report = ref<AuditReport | null>(null)
 const warnings = ref<string[]>([])
 const auditStatus = ref('')
 const scan = ref<ScanResult | null>(null)
+
+onMounted(async () => {
+  try {
+    urlscanReady.value = (await api.auditOptions()).urlscan
+  } catch {
+    urlscanReady.value = null
+  }
+})
 
 async function runAudit(): Promise<void> {
   const value = url.value.trim()
@@ -69,10 +78,17 @@ async function runAudit(): Promise<void> {
     </form>
 
     <label class="audit-consent">
-      <input v-model="allowUrlscan" type="checkbox" :disabled="loading" />
+      <input
+        v-model="allowUrlscan"
+        type="checkbox"
+        :disabled="loading || urlscanReady === false"
+      />
       <span>
         Дозволити нове сканування URLScan (<code>unlisted</code>), якщо для сайту немає
         збереженого. Посилання стане відомим URLScan.
+        <template v-if="urlscanReady === false">
+          Недоступно: додайте безкоштовний <code>URLSCAN_API_KEY</code> у <code>mcp.env</code>.
+        </template>
       </span>
     </label>
 

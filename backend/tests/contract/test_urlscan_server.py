@@ -186,7 +186,7 @@ async def test_submit_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
         route = mock.post("https://urlscan.io/api/v1/scan/")
         result = await server.urlscan_submit("https://example.com")
     assert not route.called
-    assert result["error"]["code"] == "unavailable"
+    assert result["error"]["code"] == "not_configured"
 
 
 async def test_configured_reports_key_presence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,3 +194,15 @@ async def test_configured_reports_key_presence(monkeypatch: pytest.MonkeyPatch) 
     assert await server.urlscan_configured() == {"configured": True}
     monkeypatch.delenv("URLSCAN_API_KEY")
     assert await server.urlscan_configured() == {"configured": False}
+
+
+async def test_unauthenticated_403_is_reported_as_missing_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("URLSCAN_API_KEY")
+    with respx.mock:
+        respx.get(url__startswith="https://urlscan.io/api/v1/search/").mock(
+            return_value=httpx.Response(403, json={"message": "API key required"})
+        )
+        result = await server.urlscan_search("example.com")
+    assert result["error"]["code"] == "not_configured"

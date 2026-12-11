@@ -126,7 +126,8 @@ onUnmounted(stopPolling)
       <input v-model="sendTriage" type="checkbox" :disabled="!options?.triage || uploading" />
       <span>
         <strong>Запустити в пісочниці Triage</strong> — файл відкриють в ізольованій віртуальній
-        машині й запишуть, що він робить. Файл стане доступним Triage.
+        машині й запишуть, що він робить. У безкоштовній пісочниці tria.ge файл і звіт
+        <strong>бачать усі, і видалити їх не можна</strong> — не надсилайте особисті документи.
         <template v-if="options && !options.triage">
           Недоступно: додайте <code>TRIAGE_API_KEY</code> у <code>mcp.env</code>.
         </template>

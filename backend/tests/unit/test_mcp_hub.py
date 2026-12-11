@@ -111,3 +111,18 @@ def test_hub_waits_longer_than_maigret_stops_itself() -> None:
     from mcp_servers.username.server import _hard_timeout_s
 
     assert TOOL_TIMEOUTS_S["username_search"] > _hard_timeout_s()
+
+
+async def test_missing_key_reads_as_setup_gap_not_outage() -> None:
+    from app.agent.collection import record_source
+
+    hub = McpHub()
+    hub._clients["urlscan"] = FakeClient(  # noqa: SLF001
+        FakeResult({"error": {"code": "not_configured", "message": "no key"}})
+    )
+    result = await hub.call("urlscan_search", {"query": "example.com"})
+    warnings: list[str] = []
+    record_source(result, label="URLScan", answered=[], failed=[], warnings=warnings)
+
+    assert result.error_code == "not_configured"
+    assert warnings == ["URLScan: сервіс не підключено (немає ключа API)"]

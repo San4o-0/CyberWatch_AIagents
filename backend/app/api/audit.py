@@ -10,11 +10,20 @@ from app.api.deps import CurrentUser, DbSession
 from app.audit.runner import AuditRefusedError, AuditRunner
 from app.db.models import SiteAudit
 from app.enums import RiskLevel, RunStatus
+from app.mcp_client.client import mcp_hub
 from app.observability.logging import trace_id_var
 from app.schemas.audit import AuditDetail, AuditReport, AuditRequest, AuditResponse, AuditSummary
 from app.services.rate_limit import check_audit_quota
 
 router = APIRouter(tags=["audit"])
+
+
+@router.get("/audit/options")
+async def audit_options(user: CurrentUser) -> dict[str, bool]:
+    """Whether a new URLScan scan can be offered: URLScan needs an API key for submissions."""
+    result = await mcp_hub.call("urlscan_configured", {})
+    configured = result.ok and isinstance(result.data, dict) and result.data.get("configured")
+    return {"urlscan": bool(configured)}
 
 
 def _summary(audit: SiteAudit) -> AuditSummary:

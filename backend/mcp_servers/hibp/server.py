@@ -45,7 +45,7 @@ def _headers() -> dict[str, str]:
     key = load_api_key("HIBP_API_KEY")
     if not key:
         raise ToolError(
-            ToolErrorCode.UNAVAILABLE,
+            ToolErrorCode.NOT_CONFIGURED,
             "Have I Been Pwned недоступний: не налаштовано ключ API",
         )
     return {"hibp-api-key": key}
@@ -206,7 +206,7 @@ async def hibp_breaches(email: str) -> dict[str, Any]:
             return _error(
                 HIBP_SOURCE,
                 ToolError(
-                    ToolErrorCode.UNAVAILABLE,
+                    ToolErrorCode.NOT_CONFIGURED,
                     "Have I Been Pwned недоступний: не налаштовано ключ API",
                 ),
             )

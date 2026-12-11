@@ -74,7 +74,7 @@ async def test_url_report_rate_limited() -> None:
 async def test_missing_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("VIRUSTOTAL_API_KEY", raising=False)
     result = await server.vt_url_report("https://example.com")
-    assert result["error"]["code"] == "unavailable"
+    assert result["error"]["code"] == "not_configured"
 
 
 async def test_domain_report() -> None:

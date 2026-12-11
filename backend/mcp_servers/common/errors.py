@@ -9,6 +9,8 @@ class ToolErrorCode(StrEnum):
     TIMEOUT = "timeout"
     NOT_FOUND = "not_found"
     INVALID_INPUT = "invalid_input"
+    # The service has no API key in mcp.env: a setup gap, not an outage.
+    NOT_CONFIGURED = "not_configured"
 
 
 class ToolError(Exception):

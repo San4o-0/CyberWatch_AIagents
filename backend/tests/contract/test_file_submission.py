@@ -105,13 +105,13 @@ async def test_triage_submit_status_and_report(quarantined: Path) -> None:
     assert report["signatures"][0] == {"name": "Reads browser passwords", "score": 8}
 
 
-async def test_triage_without_key_is_unavailable(
+async def test_triage_without_key_is_not_configured(
     quarantined: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("TRIAGE_API_KEY")
     assert (await triage.triage_configured()) == {"configured": False}
     result = await triage.triage_submit(str(quarantined), "a.exe")
-    assert result["error"]["code"] == "unavailable"
+    assert result["error"]["code"] == "not_configured"
 
 
 async def test_large_file_uses_issued_upload_url(

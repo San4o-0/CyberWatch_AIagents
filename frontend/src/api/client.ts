@@ -132,6 +132,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  auditOptions: () => request<{ urlscan: boolean }>('/audit/options'),
   audit: (url: string, allowUrlscan = false) =>
     request<AuditResponse>('/audit', {
       method: 'POST',
