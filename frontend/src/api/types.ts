@@ -313,3 +313,10 @@ export interface FileJob {
   }
   check_id: string | null
 }
+
+export interface Health {
+  status: string
+  version: string
+  data_mode?: 'live' | 'snapshot'
+  snapshot_captured_at?: string | null
+}

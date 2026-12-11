@@ -1,13 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
+import { api } from './api/client'
 import { auth } from './auth'
 
 const router = useRouter()
 const route = useRoute()
 const isLanding = computed(() => route.name === 'landing' || route.path === '/')
 const homeTarget = computed(() => (auth.isAuthenticated.value ? '/chat' : '/'))
+const snapshotDate = ref<string | null>(null)
+
+async function loadDataMode(): Promise<void> {
+  try {
+    const health = await api.health()
+    if (health.data_mode === 'snapshot') {
+      snapshotDate.value = health.snapshot_captured_at
+        ? new Date(health.snapshot_captured_at).toLocaleDateString('uk-UA')
+        : 'невідомої дати'
+    }
+  } catch {
+    // Health is informational here; the checks themselves still mark snapshot estimates.
+  }
+}
 
 async function logout(): Promise<void> {
   await auth.logout()
@@ -22,6 +37,7 @@ function handleUnauthorized(): void {
 onMounted(() => {
   window.addEventListener('auth:unauthorized', handleUnauthorized)
   void auth.restore()
+  void loadDataMode()
 })
 
 onUnmounted(() => {
@@ -54,6 +70,10 @@ onUnmounted(() => {
         <RouterLink v-else to="/login">Вхід</RouterLink>
       </nav>
     </header>
+    <p v-if="snapshotDate" class="status-banner status-warn data-mode-banner" role="status">
+      <strong>Режим знімка.</strong> Перевірки використовують контрольований набір даних від
+      {{ snapshotDate }}, а не поточні відповіді сервісів. Назовні нічого не надсилається.
+    </p>
     <main class="page">
       <RouterView />
     </main>

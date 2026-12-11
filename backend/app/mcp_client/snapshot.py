@@ -32,7 +32,7 @@ KEY_ARGUMENTS: dict[str, str] = {
     "hibp_breaches": "email",
     "username_search": "username",
 }
-CONFIG_TOOLS = {"vt_configured", "triage_configured"}
+CONFIG_TOOLS = {"vt_configured", "triage_configured", "urlscan_configured"}
 
 
 class SnapshotError(Exception):
@@ -136,6 +136,17 @@ def store_for(path: str) -> SnapshotStore:
     if store is None:
         store = _stores[path] = SnapshotStore(path)
     return store
+
+
+def snapshot_captured_at() -> str | None:
+    """Capture date of the active snapshot, or None in live mode or when it cannot be read."""
+    path = settings.data_snapshot_path
+    if not path:
+        return None
+    try:
+        return store_for(path).load().captured_at
+    except SnapshotError:
+        return None
 
 
 def snapshot_now() -> datetime | None:

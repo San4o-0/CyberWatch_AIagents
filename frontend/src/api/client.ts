@@ -9,6 +9,7 @@ import type {
   FileCheckResponse,
   FileJob,
   FileOptions,
+  Health,
   LabDetail,
   LabResponse,
   LabStatus,
@@ -91,6 +92,7 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   me: () => request<User>('/auth/me'),
+  health: () => request<Health>('/health'),
   authOptions: () =>
     request<{ providers: OAuthProviderInfo[]; demo_enabled: boolean }>('/auth/options'),
   oauthStartUrl: (provider: string) => `${BASE}/auth/oauth/${encodeURIComponent(provider)}/start`,

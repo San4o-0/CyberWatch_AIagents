@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.db.session import engine
 from app.mcp_client.client import mcp_hub
+from app.mcp_client.snapshot import snapshot_captured_at
 from app.observability import metrics
 
 router = APIRouter(tags=["system"])
@@ -28,6 +29,7 @@ async def health() -> dict[str, Any]:
         "database": await _database_status(),
         "mcp_servers": mcp_hub.status,
         "data_mode": "snapshot" if settings.data_snapshot_path else "live",
+        "snapshot_captured_at": snapshot_captured_at(),
         "model": "configured" if settings.model_enabled else "unavailable",
         "service_limits": {
             "user_requests_per_hour": settings.user_rate_limit_per_hour,

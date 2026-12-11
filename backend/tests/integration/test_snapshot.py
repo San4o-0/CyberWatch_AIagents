@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.collection import ToolCaller, collect_email, collect_url
 from app.analysis.risk_score import risk_score
+from app.api import system
 from app.config import settings
 from app.db.models import ServiceCache
 from app.enums import RiskLevel
@@ -139,3 +140,20 @@ def test_malformed_snapshot_is_rejected(tmp_path: Path) -> None:
     result = SnapshotStore(broken).lookup("vt_url_report", {"url": LIBRARY})
     assert result.ok is False
     assert "JSON" in (result.error_message or "")
+
+
+async def test_health_reports_snapshot_mode_and_date(
+    api_client: AsyncClient, snapshot_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def database_ok() -> str:
+        return "ok"
+
+    monkeypatch.setattr(system, "_database_status", database_ok)
+    snapshot_health = (await api_client.get("/health")).json()
+    monkeypatch.setattr(settings, "data_snapshot_path", None)
+    live_health = (await api_client.get("/health")).json()
+
+    assert snapshot_health["data_mode"] == "snapshot"
+    assert snapshot_health["snapshot_captured_at"] == "2026-12-01T09:00:00Z"
+    assert live_health["data_mode"] == "live"
+    assert live_health["snapshot_captured_at"] is None

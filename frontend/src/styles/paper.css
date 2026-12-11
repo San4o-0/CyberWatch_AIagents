@@ -1584,3 +1584,11 @@ body::after {
     gap: 2px;
   }
 }
+
+.app-shell .data-mode-banner {
+  position: relative;
+  z-index: 2;
+  margin: 0 auto 12px;
+  max-width: min(1180px, calc(100% - 32px));
+  padding: 10px 14px;
+}
