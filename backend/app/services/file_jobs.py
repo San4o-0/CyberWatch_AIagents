@@ -5,12 +5,14 @@ import hashlib
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.collection import ToolCaller
@@ -39,7 +41,65 @@ logger = logging.getLogger("cyberwatch.files")
 MAX_MEMBER_LOOKUPS = 3
 PENDING_STATES = {"queued", "submitted", "uploading"}
 CHUNK_BYTES = 1024 * 1024
+REUSE_WINDOW = timedelta(hours=1)
 _RISKY_EXTENSIONS = EXECUTABLE_EXTENSIONS | SCRIPT_EXTENSIONS | RARE_EXECUTABLE_EXTENSIONS
+
+
+class _KeyedLocks:
+    """Serialises uploads of the same file by the same user inside one backend process."""
+
+    def __init__(self) -> None:
+        self._locks: dict[tuple[uuid.UUID, str], asyncio.Lock] = {}
+        self._holders: dict[tuple[uuid.UUID, str], int] = {}
+
+    @asynccontextmanager
+    async def hold(self, user_id: uuid.UUID, digest: str) -> AsyncIterator[None]:
+        key = (user_id, digest)
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        self._holders[key] = self._holders.get(key, 0) + 1
+        try:
+            async with lock:
+                yield
+        finally:
+            self._holders[key] -= 1
+            if not self._holders[key]:
+                del self._holders[key]
+                del self._locks[key]
+
+
+upload_locks = _KeyedLocks()
+
+
+def _covers(part: dict[str, Any] | None) -> bool:
+    return bool(part and part.get("requested") and part.get("state") != "failed")
+
+
+async def find_reusable_job(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    digest: str,
+    *,
+    send_virustotal: bool,
+    send_triage: bool,
+) -> FileJob | None:
+    """Return a recent job for the same file that already covers the requested consents."""
+    jobs = await session.scalars(
+        select(FileJob)
+        .where(
+            FileJob.user_id == user_id,
+            FileJob.sha256 == digest,
+            FileJob.created_at >= datetime.now(UTC) - REUSE_WINDOW,
+            FileJob.status != "failed",
+        )
+        .order_by(FileJob.created_at.desc())
+    )
+    for job in jobs:
+        if send_virustotal and not _covers(job.virustotal):
+            continue
+        if send_triage and not _covers(job.triage):
+            continue
+        return job
+    return None
 
 
 async def _chunks(path: Path) -> AsyncIterator[bytes]:
@@ -393,7 +453,7 @@ def _static_summary(static: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def job_out(job: FileJob) -> FileJobOut:
+def job_out(job: FileJob, *, reused: bool = False) -> FileJobOut:
     report, warnings = build_report(job)
     virustotal = job.virustotal or {}
     analysis = virustotal.get("analysis") or virustotal.get("lookup") or {}
@@ -401,6 +461,7 @@ def job_out(job: FileJob) -> FileJobOut:
     triage_report = triage.get("report") or {}
     return FileJobOut(
         id=job.id,
+        reused=reused,
         status=job.status,
         file_name=job.file_name,
         sha256=job.sha256,

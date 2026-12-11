@@ -35,6 +35,7 @@ class FileOptions(BaseModel):
 
 class FileJobOut(BaseModel):
     id: uuid.UUID
+    reused: bool = False
     status: str
     file_name: str
     sha256: str

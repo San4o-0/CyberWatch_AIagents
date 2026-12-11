@@ -23,6 +23,7 @@ from app.schemas.files import FileCheckRequest, FileCheckResponse, FileJobOut, F
 from app.services.file_jobs import (
     analyzer_available,
     create_job,
+    find_reusable_job,
     job_out,
     needs_submission,
     quarantine_path,
@@ -30,6 +31,7 @@ from app.services.file_jobs import (
     remove_file,
     save_upload,
     submit_in_background,
+    upload_locks,
 )
 from app.services.rate_limit import check_file_quota
 
@@ -158,18 +160,28 @@ async def analyze_file(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл порожній."
             )
-        job = await create_job(
-            session,
-            mcp_hub,
-            user.id,
-            job_id,
-            file.filename or "file",
-            path,
-            digest,
-            size,
-            send_virustotal=send_virustotal,
-            send_triage=send_triage,
-        )
+        async with upload_locks.hold(user.id, digest):
+            existing = await find_reusable_job(
+                session,
+                user.id,
+                digest,
+                send_virustotal=send_virustotal,
+                send_triage=send_triage,
+            )
+            if existing is not None:
+                return job_out(await refresh_job(session, mcp_hub, existing), reused=True)
+            job = await create_job(
+                session,
+                mcp_hub,
+                user.id,
+                job_id,
+                file.filename or "file",
+                path,
+                digest,
+                size,
+                send_virustotal=send_virustotal,
+                send_triage=send_triage,
+            )
         submit_later = needs_submission(job)
         if submit_later:
             factory = async_sessionmaker(session.bind, expire_on_commit=False)

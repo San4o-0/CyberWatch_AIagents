@@ -258,6 +258,7 @@ export interface FileOptions {
 
 export interface FileJob {
   id: string
+  reused: boolean
   status: 'running' | 'completed' | 'partial'
   file_name: string
   sha256: string

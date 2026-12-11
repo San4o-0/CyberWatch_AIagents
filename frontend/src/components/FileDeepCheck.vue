@@ -143,6 +143,10 @@ onUnmounted(stopPolling)
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <template v-if="job">
+      <p v-if="job.reused" class="status-banner status-warn">
+        Цей файл ви вже перевіряли протягом години — показуємо ту саму перевірку, повторно
+        нікуди не надсилаємо.
+      </p>
       <p class="status-banner" :class="job.status === 'running' ? 'status-warn' : 'status-ok'">
         {{
           job.status === 'running'

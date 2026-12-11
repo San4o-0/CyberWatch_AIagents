@@ -209,3 +209,54 @@ async def test_size_limit_and_job_isolation(
         headers=owner,
     )
     assert too_big.status_code == 413
+
+
+async def test_same_file_is_not_submitted_twice(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    hub = use(
+        monkeypatch,
+        {
+            "vt_file_report": {"found": False},
+            "vt_upload_file": {"submitted": True, "analysis_id": "YWJjZGVmZ2g="},
+            "vt_analysis": {"completed": False, "status": "queued"},
+        },
+        static_pe(),
+    )
+    headers = await login(api_client)
+
+    first = await upload(api_client, headers, send_virustotal="true")
+    second = await upload(api_client, headers, send_virustotal="true")
+
+    assert second["id"] == first["id"]
+    assert second["reused"] is True
+    assert first["reused"] is False
+    assert hub.count("vt_upload_file") == 1
+    assert is_empty(quarantine)
+    history = (await api_client.get("/checks", headers=headers)).json()
+    assert len(history) == 1
+
+
+async def test_new_consent_starts_a_new_job(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    hub = use(
+        monkeypatch,
+        {
+            "vt_file_report": {"found": False},
+            "vt_upload_file": {"submitted": True, "analysis_id": "YWJjZGVmZ2g="},
+            "vt_analysis": {"completed": False, "status": "queued"},
+        },
+        static_pe(),
+    )
+    headers = await login(api_client)
+
+    local_only = await upload(api_client, headers)
+    with_virustotal = await upload(api_client, headers, send_virustotal="true")
+    again_local = await upload(api_client, headers)
+
+    assert with_virustotal["id"] != local_only["id"]
+    assert with_virustotal["reused"] is False
+    assert again_local["reused"] is True
+    assert again_local["id"] in {local_only["id"], with_virustotal["id"]}
+    assert hub.count("vt_upload_file") == 1
