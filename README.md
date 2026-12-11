@@ -72,7 +72,7 @@
 cd CyberWatch_AIagents          # корінь репозиторію
 cp .env.example .env
 cp mcp.env.example mcp.env
-# заповніть VIRUSTOTAL_API_KEY, URLSCAN_API_KEY, HIBP_API_KEY у mcp.env
+# заповніть безкоштовні ключі в mcp.env (VirusTotal, URLScan, Triage) — див. docs/KEYS.md
 # за бажанням: OPENAI_API_KEY у .env
 docker compose up --build -d
 docker compose exec backend python -m app.seed
@@ -122,7 +122,8 @@ cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-Ключі VirusTotal, URLScan і HIBP пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
+Усі потрібні ключі безкоштовні; де їх узяти і що працює без них — [docs/KEYS.md](docs/KEYS.md).
+Ключі VirusTotal, URLScan і Triage пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
 `.env` і `mcp.env` у Git не потрапляють. Без ключів застосунок працює в чесному режимі
 деградації: джерела позначаються як недоступні, звіт — `partial`.
 

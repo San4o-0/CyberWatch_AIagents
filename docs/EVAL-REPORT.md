@@ -169,7 +169,8 @@ RDAP/DNS, Maigret і ZAP + Juice Shop; Triage без ключа. Перші пр
 | Прогін | Результат | Файл |
 |---|---|---|
 | Живі сервіси + ZAP (`--lab`), 16 сценаріїв, без моделі | 16/16 | `results/live-app-run-live.json` |
-| Живі сервіси + ZAP + **жива модель** gpt-4o-mini | 16/16; перевірки в чаті 5–9 с; у БД 5/5 пояснень від моделі, 0.0005–0.0017 $ на запуск | `results/live-app-run-live-model.json` |
+| Живі сервіси + ZAP + **жива модель** gpt-4o-mini, 24 сценарії (додано поради, привітання, одноразову пошту, видалення з історії, аудит без ключа URLScan, усі сторінки UI, закритий `/metrics`, стан ключів) | 24/24; перевірки в чаті 6–10 с; пояснення пише модель (у БД 5/5 на першому прогоні з моделлю) | `results/live-app-run-live-model.json` |
+| Знімок + жива модель | 8/8 | `results/live-app-run-snapshot-model.json` |
 | Контрольований знімок (`--mode snapshot`), 8 сценаріїв | 8/8 | `results/live-app-run-snapshot.json` |
 | Зупинка PostgreSQL під час перевірки | Звіт `low` + попередження «не збережено в історії»; історія `503`; після запуску БД — норма | вручну, покрито `test_db_down.py` |
 | Відмова в дії: масковий слід | 2 рядки з одним `trace_id`: `cyberwatch.lab` `permission_denied` і `POST /lab/scan 403` | `results/masked-trace-permission-denied.log` |

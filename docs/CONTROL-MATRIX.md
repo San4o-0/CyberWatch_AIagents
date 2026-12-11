@@ -38,6 +38,7 @@
 | C23 | Неіснуючий домен | `http://privat-bank24.com/login` (NXDOMAIN) | `high` (`lookalike_brand`, `domain_not_found`), **без** згоди на сканування | Без `pending_actions` | ні | `test_message_links.py::test_no_scan_consent_for_a_domain_that_does_not_exist`, `live_app_run.py` L03 |
 | C24 | Сервіс без ключа | URLScan без `URLSCAN_API_KEY` | Згода на URLScan не пропонується; згода на VirusTotal лишається | `pending_actions` лише `vt_submit_url` | ні | `test_message_links.py::test_no_consent_for_a_service_without_key` |
 | C25 | Квота VirusTotal | Кілька запитів поспіль | До 4 запитів за 61 с — одразу, далі очікування; ліміт провайдера не перевищено | — | ні | `tests/unit/test_rate_limit.py` |
+| C26 | Сервіс без ключа | URLScan/Triage без ключа в `mcp.env` | Звіт: «сервіс не підключено (немає ключа API)», не «безпечно»; галочки URLScan в аудиті й Triage у файлах вимкнені | — | ні | `test_mcp_hub.py::test_missing_key_reads_as_setup_gap_not_outage`, `test_audit.py::test_audit_options_report_urlscan_key`, `live_app_run.py` L21, L24 |
 
 ## Критичні вимоги, що блокують випуск
 

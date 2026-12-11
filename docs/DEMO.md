@@ -6,7 +6,7 @@
 cd CyberWatch_AIagents
 cp .env.example .env
 cp mcp.env.example mcp.env
-# заповніть ключі в mcp.env, за бажанням OPENAI_API_KEY у .env
+# заповніть безкоштовні ключі в mcp.env (docs/KEYS.md), за бажанням модель у .env
 # для сценаріїв безпеки в .env: LAB_MODE=true
 docker compose up --build -d
 docker compose --profile lab up -d juice-shop zap
