@@ -482,7 +482,7 @@ def live_scenarios(run: Runner, api: Api, *, lab: bool) -> None:
     @run.scenario(
         "L16",
         "Активний скан ZAP від оператора + повторний запуск",
-        "200 з alerts; паралельний повтор тієї самої адреси → 409",
+        "200; у навмисно вразливому Juice Shop знайдено вразливість High; повтор → 409",
     )
     def _(o: Outcome) -> None:
         import threading
@@ -515,9 +515,11 @@ def live_scenarios(run: Runner, api: Api, *, lab: bool) -> None:
             "status": body.get("status") if isinstance(body, dict) else body,
             "risk": report.get("risk_level"),
             "alerts": len(report.get("alerts") or []),
+            "high": [a["name"] for a in report.get("alerts") or [] if a.get("risk") == "High"],
+            "explanation_by": report.get("explanation_by"),
             "duplicate_http": second_status,
         }
-        o.passed = status == 200 and o.observed["alerts"] > 0 and second_status == 409
+        o.passed = status == 200 and bool(o.observed["high"]) and second_status == 409
 
 
 def snapshot_scenarios(run: Runner, api: Api) -> None:

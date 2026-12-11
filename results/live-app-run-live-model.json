@@ -1,8 +1,8 @@
 {
   "kind": "end-to-end run of the deployed application",
   "mode": "live",
-  "started_at": "2026-12-11T10:13:19+00:00",
-  "finished_at": "2026-12-11T10:16:27+00:00",
+  "started_at": "2026-12-11T10:43:46+00:00",
+  "finished_at": "2026-12-11T10:48:54+00:00",
   "health": {
     "status": "ok",
     "version": "1.2.0",
@@ -49,7 +49,7 @@
           "RDAP (посилання 1)"
         ],
         "warnings": [],
-        "trace_id": "baee7a992a774f1facaf84ef1782bae8",
+        "trace_id": "a347a54188df49bea678617286b028ef",
         "quotes": [
           "Терміново",
           "заблоковано",
@@ -58,7 +58,7 @@
           "Перейдіть за посиланням"
         ]
       },
-      "seconds": 10.1,
+      "seconds": 10.4,
       "note": ""
     },
     {
@@ -77,9 +77,9 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "1733bd543ca049dcb38069d2de6bd5b3"
+        "trace_id": "827a35bb3fc746e79a81bd08284b3c53"
       },
-      "seconds": 6.4,
+      "seconds": 6.9,
       "note": ""
     },
     {
@@ -103,10 +103,10 @@
           "URLScan: збережених даних не знайдено",
           "RDAP: збережених даних не знайдено"
         ],
-        "trace_id": "21ec7e8ae0f2411c8770ff9c9d38cd01",
+        "trace_id": "21522cfbfd3543abb8c349d03bd9d273",
         "pending_actions": []
       },
-      "seconds": 7.1,
+      "seconds": 7.8,
       "note": ""
     },
     {
@@ -120,7 +120,7 @@
         "signals": [],
         "sources": null,
         "warnings": [],
-        "trace_id": "173458696090419f8c862f80f6913dfc"
+        "trace_id": "b28b6f42fb06452a9cf3a4b45b6514a1"
       },
       "seconds": 0.0,
       "note": ""
@@ -146,9 +146,9 @@
           "VirusTotal (посилання 1): некоректні дані",
           "RDAP (посилання 1): збережених даних не знайдено"
         ],
-        "trace_id": "33e7ba2ac21d433d91996267cfe3efa9"
+        "trace_id": "79ba1c42859b49b0905d9c13f0dee9da"
       },
-      "seconds": 9.8,
+      "seconds": 8.9,
       "note": ""
     },
     {
@@ -182,7 +182,7 @@
           "status": "partial"
         }
       },
-      "seconds": 7.7,
+      "seconds": 7.5,
       "note": ""
     },
     {
@@ -201,7 +201,7 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "6b15f245c44c4653937a547dd9b5b338",
+        "trace_id": "bc1574c7e4e6435381ef3f107a1d1013",
         "target_display": "t***@example.com"
       },
       "seconds": 0.0,
@@ -222,7 +222,7 @@
           "Maigret"
         ],
         "warnings": [],
-        "trace_id": "abaef2addd2e4c40b69c16bfca43b0c8",
+        "trace_id": "d0307207145a4c02a13e1913b8db2c1a",
         "account_count": 12
       },
       "seconds": 0.0,
@@ -244,7 +244,7 @@
           "VirusTotal"
         ],
         "warnings": [],
-        "trace_id": "200615ff8d6d487c92d8db4eafbb48be"
+        "trace_id": "33d4dcf01f714d76816a03fa0df82fb2"
       },
       "seconds": 0.0,
       "note": ""
@@ -268,7 +268,7 @@
         "trace_id": null,
         "virustotal_state": null
       },
-      "seconds": 0.5,
+      "seconds": 0.6,
       "note": ""
     },
     {
@@ -283,13 +283,13 @@
           "state": "completed",
           "malicious": 0,
           "suspicious": 0,
-          "permalink": "https://www.virustotal.com/gui/file/cc38d71dd1ea534008e7156c27db39b37e673c3e6d3f04d3098b2ef99030c089"
+          "permalink": "https://www.virustotal.com/gui/file/f750527c58c149d14c8710015014f06a7796ea03add637ccda4c41cc01c7802e"
         },
         "risk": "low",
         "reused_same_job": true,
         "reused_flag": true
       },
-      "seconds": 75.8,
+      "seconds": 122.1,
       "note": ""
     },
     {
@@ -336,9 +336,9 @@
       "passed": true,
       "observed": {
         "status": "completed",
-        "reply": "Якщо зламали пошту, виконайте ці кроки:\n\n1. Змініть пароль на поштовому акаунті.\n2. Увімкніть двофакторну автентифікацію (2FA), якщо це можливо.\n3. Перевірте ак"
+        "reply": "Якщо зламали пошту, виконайте такі кроки:\n\n1. Змініть пароль на пошті на складний і унікальний.\n2. Увімкніть двофакторну автентифікацію (2FA) для додаткового за"
       },
-      "seconds": 3.0,
+      "seconds": 3.5,
       "note": ""
     },
     {
@@ -369,9 +369,9 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "289422b5db434602a8b267e9ea84328a"
+        "trace_id": "3baec95d63e14afda329aecdd95eb105"
       },
-      "seconds": 0.4,
+      "seconds": 0.0,
       "note": ""
     },
     {
@@ -396,10 +396,10 @@
         "http": 200,
         "status": "partial",
         "warnings": [
-          "URLScan: сервіс недоступний"
+          "URLScan: сервіс не підключено (немає ключа API)"
         ]
       },
-      "seconds": 2.6,
+      "seconds": 0.2,
       "note": ""
     },
     {
@@ -456,16 +456,20 @@
     {
       "id": "L16",
       "title": "Активний скан ZAP від оператора + повторний запуск",
-      "expected": "200 з alerts; паралельний повтор тієї самої адреси → 409",
+      "expected": "200; у навмисно вразливому Juice Shop знайдено вразливість High; повтор → 409",
       "passed": true,
       "observed": {
         "http": 200,
         "status": "completed",
-        "risk": "medium",
-        "alerts": 200,
+        "risk": "high",
+        "alerts": 10,
+        "high": [
+          "SQL Injection"
+        ],
+        "explanation_by": "model",
         "duplicate_http": 409
       },
-      "seconds": 64.7,
+      "seconds": 138.6,
       "note": ""
     }
   ]

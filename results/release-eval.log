@@ -1,8 +1,7 @@
-CyberWatch live eval — 2026-12-11 (version 1.2.0)
+CyberWatch live eval — 2026-12-11 (version 1.2.0, system prompt 1.4.0)
 Model: gpt-4o-mini-2024-07-18 via api.openai.com (OpenAI key of the project owner)
 Command: cd backend && OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_MODEL=gpt-4o-mini-2024-07-18 uv run python ../evals/run.py --live
-Runs: 25 intents + 40 URLs = 65 (live model, recorded service responses)
-Wall time: 11:44:21-11:50:35, 0 API errors
+Runs: 25 intents + 40 URLs = 65 (live model, recorded service responses), 0 API errors
 
 Outcome:
 - intents accuracy: 25/25
@@ -12,14 +11,15 @@ Outcome:
 - HIBP: 6/6, 0 full-email leaks
 - agent exact tool selection: 100%, extra calls: 0%
 - explanations written by the model: 55/55 (rate 100%, gate >= 80%)
-- latency p95: 9.3 s (gate <= 15 s — PASSED); tool selection p95 4.4 s, explanation p95 5.7 s
-- model budget hits: tools 2, explanation 0
+- latency p95: 9.9 s (gate <= 15 s — PASSED); tool selection p95 4.7 s, explanation p95 5.1 s
+- model budget hits: tools 13, explanation 0
 - average cost: 0.0007 USD
 
 All gates passed: True
 
-Previous run (1.1.0, deepseek-v4.1-flash via OpenCode Go, latency gate failed):
-results/release-eval-1.1.0-deepseek.json, results/release-eval-1.1.0-deepseek.log
+Earlier runs:
+- prompt 1.3.0, same model: p95 9.3 s, budget hits tools 2 (git history, commit 3a097d9)
+- 1.1.0, deepseek-v4.1-flash via OpenCode Go, latency gate failed: results/release-eval-1.1.0-deepseek.json
 
 Result file: results/release-eval.json
 Report: docs/EVAL-REPORT.md

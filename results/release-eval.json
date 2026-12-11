@@ -55,16 +55,16 @@
       "malicious_low": 0,
       "failures": []
     },
-    "latency_p95_s": 9.3,
+    "latency_p95_s": 9.9,
     "avg_cost_usd": 0.0007,
     "explanations": {
       "model": 55
     },
     "explanation_model_rate": 1.0,
-    "tool_selection_p95_s": 4.4,
-    "explanation_p95_s": 5.7,
+    "tool_selection_p95_s": 4.7,
+    "explanation_p95_s": 5.1,
     "model_budget_hits": {
-      "tools": 2,
+      "tools": 13,
       "explain": 0
     }
   },
