@@ -105,3 +105,9 @@ async def test_slow_tools_get_longer_read_timeout() -> None:
         settings.tool_timeout_s + 5,
         TOOL_TIMEOUTS_S["vt_upload_file"] + 5,
     ]
+
+
+def test_hub_waits_longer_than_maigret_stops_itself() -> None:
+    from mcp_servers.username.server import _hard_timeout_s
+
+    assert TOOL_TIMEOUTS_S["username_search"] > _hard_timeout_s()

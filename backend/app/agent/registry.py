@@ -98,6 +98,8 @@ TOOL_TIMEOUTS_S: dict[str, float] = {
     "triage_submit": 960,
     "triage_status": 30,
     "triage_report": 30,
+    # Maigret stops itself after MAIGRET_HARD_TIMEOUT_S (20 s by default); leave it room.
+    "username_search": 30,
 }
 
 
