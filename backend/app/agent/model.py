@@ -86,6 +86,9 @@ def _signal_payload(signal: RiskSignal) -> dict[str, Any]:
     return payload
 
 
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+
 class ModelClient:
     def __init__(self) -> None:
         self._client: AsyncOpenAI | None = None
@@ -99,8 +102,9 @@ class ModelClient:
             return None
         if self._client is None:
             kwargs: dict[str, Any] = {"api_key": settings.openai_api_key}
-            if settings.openai_base_url:
-                kwargs["base_url"] = settings.openai_base_url
+            # Always explicit: the SDK would otherwise read OPENAI_BASE_URL from the environment
+            # itself, and an empty value there ("OPENAI_BASE_URL=") breaks every request.
+            kwargs["base_url"] = settings.openai_base_url or DEFAULT_OPENAI_BASE_URL
             kwargs["default_headers"] = {"User-Agent": "CyberWatch/1.0"}
             self._client = AsyncOpenAI(**kwargs)
         return self._client

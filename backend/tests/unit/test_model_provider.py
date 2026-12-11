@@ -57,3 +57,23 @@ async def test_no_session_header_for_other_provider(monkeypatch: pytest.MonkeyPa
     client._client = fake  # noqa: SLF001
     await client.chat([{"role": "user", "content": "hello"}], session_id="conversation-1")
     assert "extra_headers" not in fake.chat.completions.kwargs
+
+
+@pytest.mark.parametrize("configured", ["", None])
+def test_empty_base_url_falls_back_to_openai(
+    monkeypatch: pytest.MonkeyPatch, configured: str | None
+) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "")
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test")
+    monkeypatch.setattr(settings, "openai_base_url", configured)
+    client = ModelClient()._get_client()
+    assert client is not None
+    assert str(client.base_url).rstrip("/") == "https://api.openai.com/v1"
+
+
+def test_configured_base_url_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "openai_api_key", "oc_sk_test")
+    monkeypatch.setattr(settings, "openai_base_url", "https://opencode.ai/inference/go/openai/v1")
+    client = ModelClient()._get_client()
+    assert client is not None
+    assert str(client.base_url).rstrip("/") == "https://opencode.ai/inference/go/openai/v1"
