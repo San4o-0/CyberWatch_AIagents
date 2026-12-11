@@ -119,6 +119,12 @@ def _search_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 @mcp.tool()
+async def urlscan_configured() -> dict[str, Any]:
+    """Чи налаштовано ключ URLScan (потрібен для нового сканування)."""
+    return {"configured": bool(load_api_key("URLSCAN_API_KEY"))}
+
+
+@mcp.tool()
 async def urlscan_search(query: str) -> dict[str, Any]:
     """Наявні сканування за доменом або URL: дата, вердикт, скриншот."""
     try:

@@ -174,6 +174,12 @@ TOOLS: dict[str, ToolSpec] = {
             side_effect=True,
         ),
         ToolSpec(
+            "urlscan_configured",
+            "urlscan",
+            "Чи налаштовано ключ URLScan для нових сканувань.",
+            _EMPTY_SCHEMA,
+        ),
+        ToolSpec(
             "urlscan_search",
             "urlscan",
             "Шукає наявні публічні сканування URLScan за доменом або URL: дата, вердикт, скриншот.",

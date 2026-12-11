@@ -45,7 +45,8 @@ async def test_three_links_stay_within_call_budget() -> None:
     )
     collected = await collect_message(text, ToolCaller(hub, None, max_calls=8))
 
-    assert len(hub.calls) == 8
+    external = [call for call in hub.calls if not call[0].endswith("_configured")]
+    assert len(external) == 8
     assert hub.count("vt_url_report") == 3
     assert hub.count("urlscan_search") == 3
     assert MESSAGE_BUDGET_WARNING in collected.warnings
@@ -128,3 +129,62 @@ async def test_missing_domain_hides_certificate_noise() -> None:
     signal_ids = [signal.signal_id for signal in collected.signals]
     assert "domain_not_found" in signal_ids
     assert "https_certificate" not in signal_ids
+
+
+async def test_no_scan_consent_for_a_domain_that_does_not_exist() -> None:
+    from app.agent.collection import collect_url
+
+    hub = FakeHub(
+        {
+            "vt_url_report": {"found": False},
+            "urlscan_search": {"found": False},
+            "vt_domain_report": {"found": False},
+            "domain_rdap": {"found": False},
+            "domain_dns": {"found": False, "domain": "privat-bank24.com", "errors": ["nxdomain"]},
+        }
+    )
+    collected = await collect_url(
+        "http://privat-bank24.com/login", ToolCaller(hub, None, max_calls=8)
+    )
+
+    assert collected.consents == []
+    assert collected.status is not RunStatus.AWAITING_CONSENT
+    assert "domain_not_found" in [signal.signal_id for signal in collected.signals]
+
+
+def test_message_keeps_consent_only_for_links_that_exist() -> None:
+    from app.agent.collection import Collected, ConsentProposal, finish_status
+    from app.analysis.risk_score import Impact, RiskSignal
+    from app.enums import CheckKind
+
+    collected = Collected(
+        kind=CheckKind.MESSAGE,
+        target_display="повідомлення",
+        target_hash="hash",
+        signals=[
+            RiskSignal("domain_not_found", "DNS", Impact.LOW, {"domain": "ghost-bank.example"})
+        ],
+        sources_answered=["message_cues"],
+        consents=[
+            ConsentProposal("vt_submit_url", {"url": url}, url)
+            for url in ("https://ghost-bank.example/pay", "https://real-shop.example/pay")
+        ],
+    )
+    finish_status(collected)
+
+    assert [proposal.args["url"] for proposal in collected.consents] == [
+        "https://real-shop.example/pay"
+    ]
+    assert collected.status is RunStatus.AWAITING_CONSENT
+
+
+async def test_no_consent_for_a_service_without_key() -> None:
+    from app.agent.collection import collect_url
+
+    responses = fresh_domain_responses()
+    responses["urlscan_configured"] = {"configured": False}
+    responses["vt_configured"] = {"configured": True}
+    hub = FakeHub(responses)
+    collected = await collect_url("https://one.example/pay", ToolCaller(hub, None, max_calls=8))
+
+    assert [proposal.tool for proposal in collected.consents] == ["vt_submit_url"]

@@ -187,3 +187,10 @@ async def test_submit_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
         result = await server.urlscan_submit("https://example.com")
     assert not route.called
     assert result["error"]["code"] == "unavailable"
+
+
+async def test_configured_reports_key_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("URLSCAN_API_KEY", "test-key")
+    assert await server.urlscan_configured() == {"configured": True}
+    monkeypatch.delenv("URLSCAN_API_KEY")
+    assert await server.urlscan_configured() == {"configured": False}

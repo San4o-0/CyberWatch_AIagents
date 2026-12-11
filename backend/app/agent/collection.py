@@ -6,6 +6,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -351,6 +352,7 @@ async def collect_url(url: str, caller: ToolCaller) -> Collected:
             )
         )
 
+    await drop_unconfigured_consents(collected, caller.hub)
     finish_status(collected)
     return collected
 
@@ -585,14 +587,55 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
             )
             collected.signals.extend(to_signals(data))
 
+    await drop_unconfigured_consents(collected, caller.hub)
     finish_status(collected)
     return collected
 
 
+# Which configuration probe decides whether a submit proposal can work at all.
+_SUBMIT_CONFIG = {"vt_submit_url": "vt_configured", "urlscan_submit": "urlscan_configured"}
+
+
+async def drop_unconfigured_consents(collected: Collected, hub: McpHub) -> None:
+    """Do not ask for consent to a scan that cannot run because the service has no key."""
+    probes = {_SUBMIT_CONFIG[p.tool] for p in collected.consents if p.tool in _SUBMIT_CONFIG}
+    missing: set[str] = set()
+    for probe in sorted(probes):
+        try:
+            result = await hub.call(probe, {})
+        except Exception:  # noqa: BLE001 - unknown state keeps the proposal
+            continue
+        if result.ok and isinstance(result.data, dict) and result.data.get("configured") is False:
+            missing.add(probe)
+    if missing:
+        collected.consents = [
+            proposal
+            for proposal in collected.consents
+            if _SUBMIT_CONFIG.get(proposal.tool) not in missing
+        ]
+
+
+def _consent_domain(proposal: ConsentProposal) -> str:
+    host = (urlsplit(str(proposal.args.get("url") or "")).hostname or "").lower()
+    return registrable_domain(host) or host
+
+
 def finish_status(collected: Collected) -> None:
-    if any(signal.signal_id == "domain_not_found" for signal in collected.signals):
+    missing = {
+        str(signal.value.get("domain") or "").lower()
+        for signal in collected.signals
+        if signal.signal_id == "domain_not_found"
+    }
+    if missing:
         collected.signals = [
             signal for signal in collected.signals if signal.signal_id != "https_certificate"
+        ]
+        # A domain that does not resolve has nothing to scan: do not ask for consent to send it.
+        collected.consents = [
+            proposal
+            for proposal in collected.consents
+            if _consent_domain(proposal) not in missing
+            and not ("" in missing and collected.kind is not CheckKind.MESSAGE)
         ]
     if collected.consents and settings.data_snapshot_path:
         collected.consents = []
