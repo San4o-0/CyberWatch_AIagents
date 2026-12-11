@@ -9,6 +9,7 @@ from app.analysis.email_domains import is_disposable, provider_lookalike
 from app.analysis.lookalike import lookalike_check
 from app.analysis.message_cues import MessageCue
 from app.analysis.risk_score import Impact, RiskSignal
+from app.mcp_client.snapshot import snapshot_now
 
 
 def parse_datetime(value: Any) -> datetime | None:
@@ -30,7 +31,8 @@ def age_days(value: Any) -> int | None:
     parsed = parse_datetime(value)
     if parsed is None:
         return None
-    return max(0, (datetime.now(UTC) - parsed).days)
+    now = snapshot_now() or datetime.now(UTC)
+    return max(0, (now - parsed).days)
 
 
 def _signal(

@@ -27,6 +27,7 @@ async def health() -> dict[str, Any]:
         "version": settings.app_version,
         "database": await _database_status(),
         "mcp_servers": mcp_hub.status,
+        "data_mode": "snapshot" if settings.data_snapshot_path else "live",
         "model": "configured" if settings.model_enabled else "unavailable",
         "service_limits": {
             "user_requests_per_hour": settings.user_rate_limit_per_hour,

@@ -15,7 +15,7 @@ from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agent.collection import ToolCaller
+from app.agent.collection import ToolCaller, snapshot_warning
 from app.agent.explanation import template_report
 from app.analysis.files import (
     EXECUTABLE_EXTENSIONS,
@@ -280,6 +280,8 @@ def build_report(job: FileJob) -> tuple[Report, list[str]]:
         signals.extend(sandbox_signals(triage))
         answered.append("Triage")
 
+    if virustotal.get("snapshot_at"):
+        warnings.append(snapshot_warning(str(virustotal["snapshot_at"])))
     if not static.get("sha256"):
         warnings.append("Статичний аналіз тимчасово недоступний")
     vt_state = virustotal.get("state")
@@ -350,6 +352,8 @@ async def create_job(
     virustotal: dict[str, Any] = {"requested": send_virustotal}
     if lookup.ok and isinstance(lookup.data, dict):
         virustotal["lookup"] = lookup.data
+    if lookup.snapshot_at:
+        virustotal["snapshot_at"] = lookup.snapshot_at
     if static:
         static["member_lookups"] = await _lookup_members(caller, static)
 

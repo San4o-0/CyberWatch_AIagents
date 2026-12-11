@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     oauth_state_ttl_minutes: int = 10
 
     quarantine_dir: str = "/quarantine"
+    data_snapshot_path: str | None = None
     analyzer_url: str = "http://analyzer:8100"
     max_upload_mb: int = 150
     file_upload_limit_per_hour: int = 10

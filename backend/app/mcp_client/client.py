@@ -5,7 +5,6 @@ import json
 import os
 import sys
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +13,8 @@ from mcp.client.stdio import StdioServerParameters
 
 from app.agent.registry import TOOL_TIMEOUTS_S, TOOLS
 from app.config import settings
+from app.mcp_client.result import ToolResult as ToolResult
+from app.mcp_client.snapshot import SnapshotStore, store_for
 from app.observability import metrics
 
 SERVER_MODULES: dict[str, str] = {
@@ -26,14 +27,6 @@ SERVER_MODULES: dict[str, str] = {
 }
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-
-
-@dataclass(frozen=True)
-class ToolResult:
-    ok: bool
-    data: dict[str, Any] | None = None
-    error_code: str | None = None
-    error_message: str | None = None
 
 
 def _error_message(result: Any) -> str:
@@ -67,8 +60,17 @@ class McpHub:
     def status(self) -> dict[str, str]:
         return dict(self._status)
 
+    def _snapshot_store(self) -> SnapshotStore | None:
+        path = settings.data_snapshot_path
+        if not path:
+            return None
+        return store_for(path)
+
     async def start(self) -> None:
         if self._stack is not None:
+            return
+        if settings.data_snapshot_path:
+            self._status = {name: "snapshot" for name in SERVER_MODULES}
             return
         if not settings.mcp_autostart:
             self._status = {name: "disabled" for name in SERVER_MODULES}
@@ -108,6 +110,9 @@ class McpHub:
         self._status = {name: "stopped" for name in SERVER_MODULES}
 
     async def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+        snapshot = self._snapshot_store()
+        if snapshot is not None:
+            return await asyncio.to_thread(snapshot.lookup, tool, args)
         spec = TOOLS.get(tool)
         if spec is None:
             return ToolResult(

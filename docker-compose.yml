@@ -33,6 +33,10 @@ services:
       LAB_SCAN_TIMEOUT_S: ${LAB_SCAN_TIMEOUT_S:-90}
     secrets:
       - mcp_env
+    volumes:
+      # Controlled data snapshot (synthetic records). Used only when DATA_SNAPSHOT_PATH is set;
+      # edit data/snapshot/services.json on the host and the next check sees the change.
+      - ./data/snapshot:/snapshot:ro
     networks:
       - default
       - analysis

@@ -191,7 +191,10 @@ class ToolCaller:
         started = time.monotonic()
         service = TOOLS[tool].server
         key = cache_key(f"{service}:{tool}", cache_target or canonical)
-        cached = await get_cached(self.session, key) if self.session is not None else None
+        # Snapshot answers are never cached, and the cache is never read in snapshot mode:
+        # an edited fact must show up at once and must not leak into live results later.
+        cache = None if settings.data_snapshot_path else self.session
+        cached = await get_cached(cache, key) if cache is not None else None
         if cached is not None:
             result = ToolResult(ok=True, data={**cached, "cached": True})
             self._seen[seen_key] = result
@@ -207,11 +210,18 @@ class ToolCaller:
 
         result = await self._call_hub(tool, args)
         self.external_calls += 1
-        if result.ok and result.data is not None and self.session is not None:
-            await put_cached(self.session, key, result.data)
+        if result.ok and result.data is not None and cache is not None and not result.snapshot_at:
+            await put_cached(cache, key, result.data)
         self._seen[seen_key] = result
         self._record(tool, args, result, cached=False, started=started)
         return result
+
+
+def snapshot_warning(captured_at: str) -> str:
+    return (
+        f"Оцінка за контрольованим знімком даних від {captured_at[:10]}, "
+        "а не поточна перевірка сервісів."
+    )
 
 
 def record_source(
@@ -223,6 +233,10 @@ def record_source(
     warnings: list[str],
     definitive_negative: bool = False,
 ) -> dict[str, Any]:
+    if result.snapshot_at:
+        note = snapshot_warning(result.snapshot_at)
+        if note not in warnings:
+            warnings.append(note)
     if not result.ok:
         failed.append(label)
         warnings.append(f"{label}: {_error_text(result)}")
@@ -580,6 +594,11 @@ def finish_status(collected: Collected) -> None:
         collected.signals = [
             signal for signal in collected.signals if signal.signal_id != "https_certificate"
         ]
+    if collected.consents and settings.data_snapshot_path:
+        collected.consents = []
+        collected.warnings.append(
+            "У режимі знімка нові сканування не пропонуються: дані нікуди не надсилаються."
+        )
     collected.sources_answered = _unique(collected.sources_answered)
     collected.sources_failed = _unique(collected.sources_failed)
     collected.warnings = _unique(collected.warnings)
