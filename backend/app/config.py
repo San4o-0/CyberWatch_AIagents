@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     lab_rate_limit_per_hour: int = 5
     zap_api_url: str = "http://zap:8080"
     zap_api_key: str = "cyberwatch-lab"
-    lab_scan_timeout_s: int = 90
+    lab_scan_timeout_s: int = 240
 
     agent_max_tool_calls: int = 8
     agent_max_model_steps: int = 4

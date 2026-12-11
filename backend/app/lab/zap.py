@@ -53,11 +53,49 @@ class ZapClient:
         except TypeError, ValueError:
             return 0
 
-    async def start_active(self, target: str) -> str:
-        payload = await self._get(
-            "/JSON/ascan/action/scan/",
-            {"url": target, "recurse": "true", "inScopeOnly": "false"},
+    async def ensure_policy(self, name: str, scanner_ids: list[str]) -> None:
+        """Create (or refresh) a scan policy with only the given active-scan rules."""
+        names = (await self._get("/JSON/ascan/view/scanPolicyNames/")).get("scanPolicyNames")
+        if not isinstance(names, list) or name not in names:
+            await self._get(
+                "/JSON/ascan/action/addScanPolicy/",
+                {"scanPolicyName": name, "alertThreshold": "MEDIUM", "attackStrength": "MEDIUM"},
+            )
+        await self._get("/JSON/ascan/action/disableAllScanners/", {"scanPolicyName": name})
+        await self._get(
+            "/JSON/ascan/action/enableScanners/",
+            {"ids": ",".join(scanner_ids), "scanPolicyName": name},
         )
+
+    async def exclude_from_active_scan(self, regex: str) -> None:
+        excluded = (await self._get("/JSON/ascan/view/excludedFromScan/")).get("excludedFromScan")
+        if not isinstance(excluded, list) or regex not in excluded:
+            await self._get("/JSON/ascan/action/excludeFromScan/", {"regex": regex})
+
+    async def start_ajax_spider(self, target: str, max_minutes: int) -> None:
+        """Crawl with a headless browser: finds the API calls of single-page applications."""
+        await self._get("/JSON/ajaxSpider/action/setOptionMaxDuration/", {"Integer": max_minutes})
+        await self._get("/JSON/ajaxSpider/action/setOptionNumberOfBrowsers/", {"Integer": 1})
+        await self._get("/JSON/ajaxSpider/action/scan/", {"url": target, "subtreeOnly": "true"})
+
+    async def ajax_spider_running(self) -> bool:
+        payload = await self._get("/JSON/ajaxSpider/view/status/")
+        return str(payload.get("status")) == "running"
+
+    async def stop_ajax_spider(self) -> None:
+        await self._get("/JSON/ajaxSpider/action/stop/")
+
+    async def set_active_limits(self, max_minutes: int, threads: int) -> None:
+        await self._get(
+            "/JSON/ascan/action/setOptionMaxScanDurationInMins/", {"Integer": max_minutes}
+        )
+        await self._get("/JSON/ascan/action/setOptionThreadPerHost/", {"Integer": threads})
+
+    async def start_active(self, target: str, policy: str | None = None) -> str:
+        params: dict[str, Any] = {"url": target, "recurse": "true", "inScopeOnly": "false"}
+        if policy:
+            params["scanPolicyName"] = policy
+        payload = await self._get("/JSON/ascan/action/scan/", params)
         scan_id = payload.get("scan")
         if scan_id is None:
             raise ZapError("ZAP не повернув ідентифікатор active scan")
@@ -73,7 +111,7 @@ class ZapClient:
     async def alerts(self, target: str) -> list[dict[str, Any]]:
         payload = await self._get(
             "/JSON/alert/view/alerts/",
-            {"baseurl": target, "start": 0, "count": 1000},
+            {"baseurl": target, "start": 0, "count": 3000},
         )
         alerts = payload.get("alerts")
         if not isinstance(alerts, list):

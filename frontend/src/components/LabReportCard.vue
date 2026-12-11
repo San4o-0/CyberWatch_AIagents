@@ -27,9 +27,12 @@ const pageSize = ref(25)
 const sortMode = ref<'safe' | 'danger' | 'name'>('safe')
 const expanded = ref<Set<string>>(new Set())
 
-const totalAlerts = computed(() =>
-  Object.values(props.report.counts).reduce((sum, value) => sum + value, 0),
+const totalAlerts = computed(
+  () =>
+    props.report.total_alerts ??
+    Object.values(props.report.counts).reduce((sum, value) => sum + value, 0),
 )
+const grouped = computed(() => props.report.total_alerts != null)
 
 const sortedCounts = computed(() =>
   Object.entries(props.report.counts).sort(
@@ -127,6 +130,20 @@ function printReport(): void {
 
     <p class="report-summary">{{ report.summary }}</p>
 
+    <section v-if="report.explanation" class="report-section lab-explanation">
+      <h3>
+        Що це означає
+        <span class="source-tag">
+          {{ report.explanation_by === 'model' ? 'пояснення ШІ' : 'автоматичне пояснення' }}
+        </span>
+      </h3>
+      <p style="white-space: pre-line">{{ report.explanation }}</p>
+      <p class="muted small">
+        Можна продовжити в чаті: «Поясни результати мого останнього скану» або «Як виправити
+        SQL injection?».
+      </p>
+    </section>
+
     <div v-if="Object.keys(report.counts).length" class="lab-counts">
       <span
         v-for="[risk, count] in sortedCounts"
@@ -142,7 +159,11 @@ function printReport(): void {
       <div class="result-toolbar">
         <div>
           <h3>Сповіщення ZAP</h3>
-          <p v-if="totalAlerts > report.alerts.length" class="muted small">
+          <p v-if="grouped && totalAlerts > report.alerts.length" class="muted small">
+            ZAP повернув {{ totalAlerts }} сповіщень; однакові згруповано в
+            {{ report.alerts.length }} типів проблем.
+          </p>
+          <p v-else-if="totalAlerts > report.alerts.length" class="muted small">
             ZAP повернув {{ totalAlerts }} сповіщень; у таблиці доступні перші
             {{ report.alerts.length }}.
           </p>
@@ -186,6 +207,9 @@ function printReport(): void {
                   </td>
                   <td>
                     <strong>{{ formatAlert(item.alert) }}</strong>
+                    <span v-if="(item.alert.count ?? 1) > 1" class="source-tag">
+                      ×{{ item.alert.count }}
+                    </span>
                     <span v-if="item.alert.confidence" class="source-tag">
                       confidence {{ item.alert.confidence }}
                     </span>

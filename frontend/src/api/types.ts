@@ -195,6 +195,8 @@ export interface LabAlert {
   solution: string | null
   cwe_id: string | null
   wasc_id: string | null
+  count?: number
+  urls?: string[]
 }
 
 export interface LabReport {
@@ -203,6 +205,9 @@ export interface LabReport {
   summary: string
   alerts: LabAlert[]
   counts: Record<string, number>
+  total_alerts?: number | null
+  explanation?: string | null
+  explanation_by?: 'model' | 'template' | null
   limitations: string
   sources: string[]
 }

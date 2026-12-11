@@ -12,14 +12,42 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import settings
 from app.db.models import LabScan, User
 from app.enums import RiskLevel, RunStatus, UserRole
-from app.lab.runner import LabRunner
+from app.lab.runner import POLICY_NAME, LabRunner
+from app.lab.zap import ZapError
 from app.schemas.lab import LabResponse
 from app.services.auth import hash_password
 
 
 class FakeZap:
+    def __init__(
+        self, *, ajax_fails: bool = False, extra: list[dict[str, Any]] | None = None
+    ) -> None:
+        self.calls: list[tuple[str, Any]] = []
+        self.ajax_fails = ajax_fails
+        self.extra = extra or []
+
     async def version(self) -> str:
-        return "2.15.0"
+        return "2.17.1"
+
+    async def ensure_policy(self, name: str, scanner_ids: list[str]) -> None:
+        self.calls.append(("policy", (name, tuple(scanner_ids))))
+
+    async def exclude_from_active_scan(self, regex: str) -> None:
+        self.calls.append(("exclude", regex))
+
+    async def start_ajax_spider(self, target: str, max_minutes: int) -> None:
+        if self.ajax_fails:
+            raise ZapError("ajax spider add-on missing")
+        self.calls.append(("ajax", (target, max_minutes)))
+
+    async def ajax_spider_running(self) -> bool:
+        return False
+
+    async def stop_ajax_spider(self) -> None:
+        self.calls.append(("ajax_stop", None))
+
+    async def set_active_limits(self, max_minutes: int, threads: int) -> None:
+        self.calls.append(("limits", (max_minutes, threads)))
 
     async def start_spider(self, target: str) -> str:
         return "spider-1"
@@ -27,7 +55,8 @@ class FakeZap:
     async def spider_status(self, scan_id: str) -> int:
         return 100
 
-    async def start_active(self, target: str) -> str:
+    async def start_active(self, target: str, policy: str | None = None) -> str:
+        self.calls.append(("active", (target, policy)))
         return "active-1"
 
     async def active_status(self, scan_id: str) -> int:
@@ -54,6 +83,7 @@ class FakeZap:
                 "confidence": "High",
                 "url": "http://juice-shop:3000/",
             },
+            *self.extra,
         ]
 
 
@@ -251,3 +281,63 @@ async def test_lab_api_rejects_malformed_target(
         "/lab/scan", headers=headers, json={"target": "ftp://example.com", "confirmed": True}
     )
     assert response.status_code == 403
+
+
+async def test_scan_uses_focused_policy_and_ajax_spider(db_session: AsyncSession) -> None:
+    user = await make_user(db_session)
+    zap = FakeZap()
+    response = await LabRunner(zap_factory=lambda: zap).run(
+        db_session, user.id, "http://juice-shop:3000"
+    )
+
+    calls = dict(zap.calls)
+    policy_name, scanner_ids = calls["policy"]
+    assert policy_name == POLICY_NAME
+    assert {"40018", "40012", "6", "90020"} <= set(scanner_ids)
+    assert "js|css" in calls["exclude"]
+    assert calls["ajax"][0] == "http://juice-shop:3000/"
+    assert calls["active"] == ("http://juice-shop:3000/", POLICY_NAME)
+    assert response.status is RunStatus.COMPLETED
+    assert response.report is not None
+    assert response.report.explanation
+    assert response.report.explanation_by == "template"
+
+
+async def test_duplicate_alerts_are_grouped(db_session: AsyncSession) -> None:
+    user = await make_user(db_session)
+    duplicates = [
+        {
+            "pluginId": "10038",
+            "name": "Content Security Policy (CSP) Header Not Set",
+            "risk": "Medium",
+            "url": f"http://juice-shop:3000/page-{index}",
+            "solution": "Set the Content-Security-Policy header. Details follow.",
+        }
+        for index in range(70)
+    ]
+    response = await LabRunner(zap_factory=lambda: FakeZap(extra=duplicates)).run(
+        db_session, user.id, "http://juice-shop:3000"
+    )
+
+    assert response.report is not None
+    alerts = response.report.alerts
+    csp = [alert for alert in alerts if alert.name.startswith("Content Security Policy")]
+    assert len(csp) == 1
+    assert csp[0].count == 70
+    assert len(csp[0].urls) == 3
+    assert csp[0].solution == "Set the Content-Security-Policy header."
+    assert alerts[0].risk == "High"
+    assert response.report.total_alerts == 72
+    assert "3 типів проблем (72 сповіщень)" in response.report.summary
+
+
+async def test_scan_continues_without_ajax_spider(db_session: AsyncSession) -> None:
+    user = await make_user(db_session)
+    zap = FakeZap(ajax_fails=True)
+    response = await LabRunner(zap_factory=lambda: zap).run(
+        db_session, user.id, "http://juice-shop:3000"
+    )
+
+    assert response.status is RunStatus.PARTIAL
+    assert any("AJAX spider" in warning for warning in response.warnings)
+    assert ("active", ("http://juice-shop:3000/", POLICY_NAME)) in zap.calls

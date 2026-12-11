@@ -24,6 +24,9 @@ class LabAlert(BaseModel):
     solution: str | None = None
     cwe_id: str | None = None
     wasc_id: str | None = None
+    # Alerts of one rule are grouped: how many ZAP raised and a few example URLs.
+    count: int = 1
+    urls: list[str] = Field(default_factory=list)
 
 
 class LabReport(BaseModel):
@@ -32,6 +35,9 @@ class LabReport(BaseModel):
     summary: str
     alerts: list[LabAlert] = Field(default_factory=list)
     counts: dict[str, int] = Field(default_factory=dict)
+    total_alerts: int | None = None
+    explanation: str | None = None
+    explanation_by: str | None = None
     limitations: str
     sources: list[str] = Field(default_factory=lambda: ["ZAP"])
 
