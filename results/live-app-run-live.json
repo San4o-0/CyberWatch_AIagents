@@ -1,8 +1,8 @@
 {
   "kind": "end-to-end run of the deployed application",
   "mode": "live",
-  "started_at": "2026-12-11T09:21:24+00:00",
-  "finished_at": "2026-12-11T09:24:34+00:00",
+  "started_at": "2026-12-11T09:31:32+00:00",
+  "finished_at": "2026-12-11T09:34:53+00:00",
   "health": {
     "status": "ok",
     "version": "1.2.0",
@@ -49,7 +49,7 @@
           "RDAP (посилання 1)"
         ],
         "warnings": [],
-        "trace_id": "3898a134185f4ba08737e552615647f0",
+        "trace_id": "e990fcf12f284c3c8fe6401c53ce5dfe",
         "quotes": [
           "Терміново",
           "заблоковано",
@@ -77,7 +77,7 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "b551107de3b849d49e3e05b806b9ccfe"
+        "trace_id": "78f5c23e4d8b408f8f057f3a4c9df8af"
       },
       "seconds": 0.0,
       "note": ""
@@ -103,7 +103,7 @@
           "URLScan: збережених даних не знайдено",
           "RDAP: збережених даних не знайдено"
         ],
-        "trace_id": "a9f4fde3123d4966baa1a253a6258bf4",
+        "trace_id": "599be1f758184858a89f103ab730cd93",
         "pending_actions": []
       },
       "seconds": 0.1,
@@ -120,7 +120,7 @@
         "signals": [],
         "sources": null,
         "warnings": [],
-        "trace_id": "54fbcec7f4b14577a31789614587aed6"
+        "trace_id": "1bd1544f72594d87807d3f95b8d680b3"
       },
       "seconds": 0.0,
       "note": ""
@@ -146,7 +146,7 @@
           "VirusTotal (посилання 1): некоректні дані",
           "RDAP (посилання 1): збережених даних не знайдено"
         ],
-        "trace_id": "79be6991477348f6818e706b371b7e19"
+        "trace_id": "26349811482241b79a07178c328b9b3e"
       },
       "seconds": 0.5,
       "note": ""
@@ -182,7 +182,7 @@
           "status": "partial"
         }
       },
-      "seconds": 2.0,
+      "seconds": 1.3,
       "note": ""
     },
     {
@@ -201,7 +201,7 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "fc4612a0f363430caa42608a256c11ea",
+        "trace_id": "71da79026a884704b86ba670d1f68678",
         "target_display": "t***@example.com"
       },
       "seconds": 0.0,
@@ -222,7 +222,7 @@
           "Maigret"
         ],
         "warnings": [],
-        "trace_id": "520bc377e28c40999ba3c1cb1bcb9b65",
+        "trace_id": "de0c3ff1040249708e447dd5615e49b1",
         "account_count": 12
       },
       "seconds": 0.0,
@@ -244,7 +244,7 @@
           "VirusTotal"
         ],
         "warnings": [],
-        "trace_id": "0ef5c7c9dbaf41cfab9b6bbc784f45d8"
+        "trace_id": "440478b10df545cfb40df5d82ac1e668"
       },
       "seconds": 0.0,
       "note": ""
@@ -268,7 +268,7 @@
         "trace_id": null,
         "virustotal_state": null
       },
-      "seconds": 0.7,
+      "seconds": 0.5,
       "note": ""
     },
     {
@@ -283,13 +283,13 @@
           "state": "completed",
           "malicious": 0,
           "suspicious": 0,
-          "permalink": "https://www.virustotal.com/gui/file/e97714ad36097d13ce8f996611cb75e2ad7c6cb045555f9f2e8f680b1af32b92"
+          "permalink": "https://www.virustotal.com/gui/file/5f2109138b2e1d594bb0cb50c2621e5b4c122fab06735e0ece9e84782eaadeb6"
         },
         "risk": "low",
         "reused_same_job": true,
         "reused_flag": true
       },
-      "seconds": 90.8,
+      "seconds": 106.4,
       "note": ""
     },
     {
@@ -341,7 +341,7 @@
         "alerts": 200,
         "duplicate_http": 409
       },
-      "seconds": 95.3,
+      "seconds": 91.6,
       "note": ""
     }
   ]
