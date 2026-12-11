@@ -10,6 +10,8 @@
 
 Повне технічне завдання: [docs/CyberWatch_TZ.pdf](docs/CyberWatch_TZ.pdf).
 Демо-сценарії: [docs/DEMO.md](docs/DEMO.md). Рішення: [docs/adr](docs/adr).
+Карта доказів для фінального проєкту (критерій → тест, сценарій, результат):
+[EVIDENCE.md](EVIDENCE.md). Дані й контрольований знімок: [data/README.md](data/README.md).
 
 ## Стан проєкту
 
@@ -37,7 +39,14 @@
   3D-полем частинок (Three.js), а також чат, аудит, сканер, поради, історія та вхід
   на `/chat`, `/audit`, `/scan`, `/tips`, `/history`, `/login`;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
-- демо-акаунт, ADR, release manifest, інструкція відкату.
+- ролі: активний скан ZAP дозволено лише ролі `lab_operator`, з явним підтвердженням
+  дозволу власника системи й захистом від повторного запуску;
+- повторне завантаження того самого файлу повертає наявну перевірку замість другого
+  надсилання у VirusTotal/Triage;
+- контрольований знімок даних (`DATA_SNAPSHOT_PATH`): відтворюване демо без мережі,
+  «змінив факт → змінилась рекомендація», звіт позначено як оцінку за знімком;
+- бюджет часу на модель (13 с) з резервом на пояснення й шаблонним fallback;
+- демо-акаунти (користувач і оператор лабораторії), ADR, release manifest, інструкція відкату.
 
 Що не входить: Telegram-бот, серверна генерація PDF (є друк/збереження PDF із браузера),
 платний HIBP Core 1, активні SQLi/XSS/brute-force/packet-spoofing атаки по довільних сайтах.
@@ -45,7 +54,8 @@
 
 ## Стек
 
-- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
+- **Backend:** Python 3.14.7 і `uv` (залежності зафіксовано в `uv.lock`), FastAPI,
+  SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
 - **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`,
   `username-mcp` (Maigret), `triage-mcp`
 - **Analyzer:** окремий FastAPI-сервіс статичного аналізу файлів в ізольованій мережі
@@ -55,9 +65,11 @@
 
 ## Швидкий запуск
 
-Потрібні Docker і Docker Compose.
+Потрібні Docker і Docker Compose. Python і `uv` для запуску в Docker не потрібні: образи
+самі ставлять Python 3.14.7 і залежності з `uv.lock`.
 
 ```bash
+cd CyberWatch_AIagents          # корінь репозиторію
 cp .env.example .env
 cp mcp.env.example mcp.env
 # заповніть VIRUSTOTAL_API_KEY, URLSCAN_API_KEY, HIBP_API_KEY у mcp.env
@@ -69,6 +81,7 @@ docker compose exec backend python -m app.seed
 Windows PowerShell:
 
 ```powershell
+cd CyberWatch_AIagents
 Copy-Item .env.example .env
 Copy-Item mcp.env.example mcp.env
 docker compose up --build -d
@@ -77,14 +90,26 @@ docker compose exec backend python -m app.seed
 
 - Frontend: http://localhost:8080
 - API через frontend: http://localhost:8080/api/health, документація — http://localhost:8080/api/docs
-- Демо-акаунт: `demo@cyberwatch.com` / `CyberWatch2026!`
+- Демо-акаунт (роль `user`): `demo@cyberwatch.com` / `CyberWatch2026!`
+- Оператор лабораторії (роль `lab_operator`): `operator@cyberwatch.com` / той самий пароль
 - Docker-деталі: [docs/DOCKER.md](docs/DOCKER.md)
+
+**Очікуваний результат:** `http://localhost:8080/api/health` повертає `"status": "ok"`,
+`"database": "ok"` і стан кожного MCP-сервера. **Типові збої:** `database: unavailable` —
+зачекайте, поки `postgres` стане healthy (`docker compose ps`); MCP-сервер `unavailable` —
+перевірте `mcp.env`; без ключів сервіси позначаються недоступними, а звіт — `partial`.
+
+**Без мережі або ключів (наприклад, на захисті):** у `.env` задайте
+`DATA_SNAPSHOT_PATH=/snapshot/services.json` і перезапустіть backend. Перевірки беруть
+синтетичні записи з [data/snapshot/services.json](data/snapshot/services.json), а кожен звіт
+позначено як «оцінка за знімком». Деталі й сценарії — у [data/README.md](data/README.md).
 
 У звичайному запуску назовні відкритий лише `127.0.0.1:8080`. Порти backend `8000`
 і ZAP `8090` не публікуються; вони доступні всередині Docker-мережі. Для прямого
 доступу до них під час розробки є окремий override:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
@@ -134,7 +159,9 @@ OPENAI_MODEL=deepseek-v4.1-flash
 
 - **Вразливості сайту** — активний SQLi/XSS-скан ZAP. Вимкнений за замовчуванням.
   Allowlist вимкнено: можна вказати будь-який `http/https` URL, тож запускайте скан
-  лише для систем, на які маєте дозвіл.
+  лише для систем, на які маєте дозвіл. Запуск дозволено лише ролі `lab_operator` і лише
+  після галочки «Я маю дозвіл власника системи»; повторний запуск тієї самої адреси, поки
+  перший скан триває, отримує `409`.
 - **Витоки пошти** — перевірка через HIBP або безкоштовний XposedOrNot. Показує
   сервіси, дати, типи даних і рекомендації; повна адреса маскується. Також перевіряє
   домен адреси: одноразова пошта, підробка поштового сервісу, неіснуючий домен, немає MX.
@@ -147,6 +174,7 @@ OPENAI_MODEL=deepseek-v4.1-flash
   про приватність.
 
 ```powershell
+cd CyberWatch_AIagents
 # у .env:
 # LAB_MODE=true
 # ZAP_API_URL=http://zap:8080
@@ -155,6 +183,23 @@ OPENAI_MODEL=deepseek-v4.1-flash
 
 docker compose --profile lab up -d juice-shop zap
 docker compose up -d --force-recreate backend
+```
+
+## Ролі й дозволи
+
+| Роль | Хто | Що може |
+|---|---|---|
+| `user` | кожен новий акаунт, `demo@cyberwatch.com` | усі пасивні перевірки, свою історію, файли, згоду на зовнішні сканування |
+| `lab_operator` | `operator@cyberwatch.com` або призначений вручну | додатково — активний скан ZAP (атакувальні запити) |
+
+Рішення про дозвіл ухвалює код (`backend/app/api/lab.py`), а не модель. Відмова повертає
+`403` зі зрозумілим текстом, нічого не записує в `lab_scans` і лишає в лозі масковий слід
+`permission_denied` без пошти й адреси цілі (лише короткі хеші).
+
+```bash
+cd CyberWatch_AIagents
+docker compose exec backend python -m app.users show operator@cyberwatch.com
+docker compose exec backend python -m app.users set-role someone@example.com lab_operator
 ```
 
 Усі результати зберігаються в історії. Сторінка сканера не підвантажує
@@ -196,15 +241,17 @@ Google Security Checkup, EFF та інші.
 
 ### Backend
 
+Потрібні [`uv`](https://docs.astral.sh/uv/) і Python 3.14.7 (`uv python install 3.14.7`;
+версію задає `backend/.python-version`).
+
 ```bash
+cd CyberWatch_AIagents
 docker compose up -d postgres
 cd backend
-python -m venv .venv
-.venv/Scripts/activate        # Windows; Linux/macOS: source .venv/bin/activate
-pip install -e ".[dev]"
-alembic upgrade head
-python -m app.seed
-uvicorn app.main:app --reload
+uv sync --locked              # .venv з точними версіями з uv.lock, разом із dev-інструментами
+uv run alembic upgrade head
+uv run python -m app.seed
+uv run uvicorn app.main:app --reload
 ```
 
 Якщо PostgreSQL запущений локально, задайте `DATABASE_URL` у `.env`, наприклад:
@@ -228,16 +275,22 @@ npm run dev                   # http://localhost:5173, /api проксуєтьс
 ### Перевірки
 
 ```bash
-cd backend
-ruff check . && ruff format --check .
-mypy app mcp_servers
-pytest
-pytest -m mcp_live            # справжні stdio-процеси MCP
-python ../evals/run.py --offline
+cd CyberWatch_AIagents/backend
+uv run ruff check . && uv run ruff format --check .
+uv run mypy app mcp_servers
+uv run pytest
+uv run pytest -m mcp_live     # справжні stdio-процеси MCP
+uv run python ../evals/run.py --offline
+
+cd ../analyzer
+uv run pytest -q
 
 cd ../frontend
 npm run build                 # vue-tsc + vite build
 ```
+
+Залежності оновлюються лише через `uv lock` (або `uv lock --upgrade-package <name>`), після
+чого треба повторити перевірки й закомітити `uv.lock`.
 
 ## Архітектура
 
@@ -265,6 +318,12 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 
 - **Агент:** обмежений цикл «модель → інструменти → модель» (до 4 кроків, 8 викликів,
   90 с, 0.02 $). Submit-інструменти приховані від моделі; їх запускає лише consent flow.
+  Усі виклики моделі в одному запиті вкладаються в бюджет 13 с: вибір інструментів має лише
+  частину понад 8-секундний резерв на пояснення, а пояснення, що не встигло, замінюється
+  шаблоном. Якщо модель уже викликала всі доступні інструменти, зайвого ходу немає.
+- **Дані:** живі API через MCP або контрольований знімок (`DATA_SNAPSHOT_PATH`): той самий
+  хаб відповідає із синтетичного JSON, нічого не надсилає назовні, не кешує, а звіт позначено
+  як оцінку за знімком.
 - **Інструменти, обрані моделлю, проходять через ті самі детерміновані колектори**: код
   добирає пропущені перевірки без повторних викликів і має повний fallback без ШІ. Кожен
   виклик пишеться в трейс із позначкою, хто його зробив — модель чи код.
@@ -293,18 +352,18 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
 | POST | `/audit` | Пасивний security posture аудит сайту |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
-| POST | `/lab/scan` | ZAP active scan для будь-якого http/https URL (allowlist вимкнено) |
+| POST | `/lab/scan` | ZAP active scan (`confirmed: true`, лише роль `lab_operator`; `403`/`428`/`409`) |
 | GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан lab-режиму + live-перевірка ZAP, історія сканів |
 | POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
 | POST | `/files/check` | Перевірка файлу за SHA-256 у VirusTotal без завантаження файлу |
 | GET | `/files/options` | Доступність analyzer, VirusTotal і Triage, ліміт розміру |
-| POST | `/files/analyze` | Завантаження до 150 МБ, статичний аналіз, опційний submit за згодою |
+| POST | `/files/analyze` | Завантаження до 150 МБ, статичний аналіз, опційний submit за згодою; той самий файл протягом години → наявний job (`reused: true`) |
 | GET | `/files/jobs/{id}` | Стан фонового файлового job і результат |
 | POST | `/username/check` | Публічні акаунти за нікнеймом через Maigret |
 | GET | `/checks`, `/checks/{id}` | Історія перевірок, зокрема витоків пошти й нікнеймів |
 | POST | `/actions/{id}/confirm`, `/cancel` | Згода або відмова на сканування |
 | GET | `/checks`, `/checks/{id}`, DELETE `/checks/{id}` | Історія |
-| GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів |
+| GET | `/health` | Стан БД, MCP-серверів, моделі, лімітів; `data_mode`: `live` або `snapshot` |
 | GET | `/metrics` | Лічильники запитів, помилок, cost, затримок |
 
 Авторизація — `Authorization: Bearer <JWT>`. Токен stateless; logout очищує його на клієнті.
@@ -328,9 +387,9 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 ## Evals
 
 ```bash
-cd backend
-python ../evals/run.py --offline
-python ../evals/run.py --live
+cd CyberWatch_AIagents/backend
+uv run python ../evals/run.py --offline
+uv run python ../evals/run.py --live
 ```
 
 Набори: 40 URL, 30 повідомлень, 25 інтентів, 10 injection, 6 HIBP. Офлайн-фікстури
@@ -338,7 +397,9 @@ python ../evals/run.py --live
 інструментів, injection-захист і HIBP-маскування. Результат — `results/offline-eval.json`.
 `--live` використовує ту саму базу й записані відповіді сервісів, але викликає живу
 модель; результат — `results/release-eval.json`. Live-прогін дав 100 % точності й
-0.0022 $ на запит, але latency p95 53.5 с перевищує поріг 15 с. Деталі — в
+0.0022 $ на запит, але latency p95 53.5 с перевищує поріг 15 с. Після цього агент
+отримав бюджет часу на модель, а eval — поетапні виміри й гейт «≥ 80 % звітів пояснила
+модель», зафіксований до наступного live-прогону. Деталі — в
 [evals/README.md](evals/README.md) і [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Контрольні приклади та готовність до випуску
@@ -353,6 +414,34 @@ python ../evals/run.py --live
 - Критичні блокери: витік повної пошти, зовнішній submit без згоди, доступ до чужої
   історії, шкідливий URL/файл із рівнем `low`, дубль після повторного підтвердження,
   latency live-моделі понад поріг.
+
+## Порівняння з «Кампусом»
+
+«Кампус» — наскрізний лекційний приклад курсу: помічник, що відповідає за документами
+університету. CyberWatch розв'язує іншу задачу (перевірка загроз за структурованими даними
+зовнішніх API), тому деякі прийоми курсу тут змінені під предметну область.
+
+| Що показано в «Кампусі» | Що реалізовано в CyberWatch | Чим доведено |
+|---|---|---|
+| Відповіді з перевіреними цитатами документів (RAG) | RAG не потрібен: джерело — структуровані API, а не тексти. Натомість валідатор пояснення: кожен пункт має посилатися на наявний `signal_id`, цитати з повідомлення — дослівні, числа звіряються з даними; інакше — шаблонний звіт | [explanation.py](backend/app/agent/explanation.py), `tests/unit/test_explanation.py` |
+| Один сервер MCP з інструментами | 6 власних stdio-серверів (VirusTotal, URLScan, HIBP/XposedOrNot, RDAP/DNS, Maigret, Triage). Ключі живуть лише в процесах MCP, є спільний контракт помилок і ліміт частоти | [backend/mcp_servers](backend/mcp_servers), `tests/mcp_live/test_servers_boot.py` (кожен сервер відкриває рівно інструменти з реєстру) |
+| Обмежений цикл агента | Цикл з лімітами кроків, викликів, часу й вартості. Код сам добирає пропущені перевірки, тож модель не може «забути» джерело. Бюджет часу моделі — 13 с з резервом на пояснення | [loop.py](backend/app/agent/loop.py), `tests/integration/test_agent_budget.py` |
+| Пауза перед записом і підтвердження | Згода з fingerprint і TTL перед кожним зовнішнім скануванням; окрема згода на VirusTotal/Triage для файлу; підтвердження дозволу власника перед активним сканом | `test_agent_model.py`, `test_file_jobs.py`, `test_lab.py` |
+| Роль `staff` для небезпечних кнопок | Роль `lab_operator` для активного скану ZAP, `403` для інших і масковий слід `permission_denied` | [api/lab.py](backend/app/api/lab.py), `test_lab.py::test_regular_user_cannot_start_active_scan` |
+| Захист від повтору після збою | Повторне підтвердження повертає збережений результат; той самий файл не надсилається двічі; другий скан тієї самої адреси — `409` | `test_file_jobs.py::test_same_file_is_not_submitted_twice`, `test_lab.py::test_same_scan_cannot_run_twice` |
+| Записані відповіді для контрольованих показів | Контрольований знімок `data/snapshot` з датою: вік домену рахується від дати знімка, кеш вимкнено, відсутній запис дає `unknown`. Зміна одного факту змінює вердикт без перезапуску | [data/README.md](data/README.md), `tests/integration/test_snapshot.py` |
+| Набір випуску й рішення `allow` / `block` / `incomplete` | Офлайн- і live-гейти, статус `conditional` після провалу latency, новий гейт частки пояснень моделі, зафіксований до прогону | [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/*.json` |
+| Журнал перебігу із затримкою, token і вартістю | `agent_runs.steps`: хто викликав інструмент (модель чи код), `duration_ms` для кожного кроку моделі, інструменту й пояснення, token і cost | `test_agent_budget.py`, `/metrics` |
+| Відкат версії | Тег + інструкція; LLM вимикається змінною, і застосунок переходить на детермінований шлях | розділ «Реліз і відкат» |
+
+**Чого немає в «Кампусі» і що додано для цієї задачі:**
+- детермінований `risk_score`, який модель не може змінити;
+- SSRF-захист;
+- статичний аналіз файлів в ізольованому контейнері без мережі й root;
+- хмарна пісочниця Triage за згодою;
+- пасивний аудит сайту;
+- lab-режим ZAP + Juice Shop;
+- вхід через GitHub і Google.
 
 ## Порівняння з початковим каркасом
 
@@ -403,16 +492,22 @@ python ../evals/run.py --live
 
 - Версія: `1.1.0`; модель, prompt version і статус релізу — у `release-manifest.json`.
 - Міграції: `alembic upgrade head` (виконується в Docker entrypoint); актуальна —
-  `0005_file_jobs`.
+  `0006_user_roles`.
+- Залежності: Python 3.14.7, `backend/uv.lock` і `analyzer/uv.lock`; Docker-образи
+  ставлять рівно ці версії (`uv sync --locked`).
 - Тег: `git tag v1.1.0 && git push origin v1.1.0`.
 - Відкат: `git checkout v1.1.0`, `docker compose up --build -d`; якщо міграція несумісна —
   відновіть дамп БД, зроблений перед релізом.
-- Перед релізом: прогнати `ruff`, `mypy`, `pytest`, `pytest -m mcp_live`,
-  `python ../evals/run.py --offline`, `python ../evals/run.py --live`,
-  `npm run build`, демо-сценарії з `docs/DEMO.md`.
+- Перед релізом: прогнати `uv run ruff`, `uv run mypy`, `uv run pytest`,
+  `uv run pytest -m mcp_live`, `uv run python ../evals/run.py --offline`,
+  `uv run python ../evals/run.py --live`, `npm run build`, демо-сценарії з `docs/DEMO.md`.
+- Вимкнути проблемну функцію без відкату коду: LLM — прибрати `OPENAI_API_KEY`;
+  повільну модель — зменшити `AGENT_MODEL_BUDGET_S`; lab — `LAB_MODE=false`;
+  зовнішні API — `DATA_SNAPSHOT_PATH` (лише знімок).
 - Live-eval виконано: accuracy/safety/cost — у межах, latency p95 53.5 с > 15 с.
   LLM-шлях позначений `conditional`; deterministic fallback готовий до випуску.
-  Деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
+  Після цього додано бюджет часу моделі; повторний live-прогін на новій версії ще не
+  виконано (потрібен ключ моделі). Деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Команда і внесок
 

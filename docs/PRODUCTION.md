@@ -40,6 +40,7 @@
 ## 3. Запуск
 
 ```bash
+cd CyberWatch_AIagents
 docker compose build
 docker compose up -d
 curl https://cyberwatch.example.com/api/health
@@ -50,12 +51,14 @@ curl https://cyberwatch.example.com/api/health
 ## 4. Резервні копії
 
 ```bash
+cd CyberWatch_AIagents
 docker compose exec -T postgres pg_dump -U cyberwatch -Fc cyberwatch > backup-$(date +%F).dump
 ```
 
 Відновлення:
 
 ```bash
+cd CyberWatch_AIagents
 docker compose exec -T postgres pg_restore -U cyberwatch -d cyberwatch --clean < backup-YYYY-MM-DD.dump
 ```
 
@@ -77,7 +80,8 @@ docker compose exec -T postgres pg_restore -U cyberwatch -d cyberwatch --clean <
 - Заголовки безпеки: CSP (скрипти лише з власного домену), HSTS, `X-Frame-Options`,
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
 - Ліміти входу: 5 невдалих спроб на пошту й 20 на IP за 15 хв; 5 реєстрацій з IP на годину.
-- Зафіксовані версії Python-залежностей (`backend/requirements.lock`), контейнери без root.
+- Python 3.14.7 і зафіксовані версії залежностей (`backend/uv.lock`, `analyzer/uv.lock`),
+  контейнери без root.
 - Вхід через GitHub/Google лише з підтвердженою поштою, захист `state` + `HttpOnly`-cookie.
 
 ## 7. Відомі обмеження

@@ -14,6 +14,7 @@
 ## Підготовка
 
 ```powershell
+cd CyberWatch_AIagents
 Copy-Item .env.example .env
 Copy-Item mcp.env.example mcp.env
 ```
@@ -36,6 +37,7 @@ Copy-Item mcp.env.example mcp.env
 ## Перевірка конфігурації без запуску
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose config --quiet
 docker compose --profile lab config --quiet
 ```
@@ -45,6 +47,7 @@ docker compose --profile lab config --quiet
 ## Звичайний запуск
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose build
 docker compose up -d
 docker compose exec backend python -m app.seed
@@ -53,6 +56,7 @@ docker compose exec backend python -m app.seed
 Перевірка:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose ps
 curl http://127.0.0.1:8080/api/health
 ```
@@ -69,6 +73,7 @@ Docker-мережі.
 Для розробки, коли потрібен прямий доступ до `:8000` або ZAP API `:8090`:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
@@ -103,7 +108,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 Сервіс `analyzer` розбирає завантажені файли без запуску. Він підключений лише до внутрішньої
 мережі `analysis` (без виходу в інтернет), працює з файловою системою лише для читання, без
-root і Linux-привілеїв, з лімітами 512 МБ RAM, 1 CPU і 64 процеси. Backend тримає файли
+root і Linux-привілеїв, з лімітами 1 ГБ RAM, 1 CPU і 64 процеси. Backend тримає файли
 тільки в `tmpfs`-карантині `/quarantine` з `noexec`.
 
 Пісочниця Triage (динамічний аналіз у VM): зареєструйтеся на tria.ge, скопіюйте API key і
@@ -112,6 +117,7 @@ root і Linux-привілеїв, з лімітами 512 МБ RAM, 1 CPU і 64 
 ## Lab-профіль
 
 ```powershell
+cd CyberWatch_AIagents
 # у .env:
 # LAB_MODE=true
 # ZAP_API_URL=http://zap:8080
@@ -133,6 +139,7 @@ docker compose up -d --force-recreate backend
 ## Корисні команди
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose logs -f backend
 docker compose logs -f frontend
 docker compose exec backend alembic current
@@ -142,18 +149,21 @@ docker compose exec backend python -m app.seed
 Зупинка без видалення даних:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose down
 ```
 
 Повне видалення разом із БД:
 
 ```powershell
+cd CyberWatch_AIagents
 docker compose down -v
 ```
 
 ## Оновлення
 
 ```powershell
+cd CyberWatch_AIagents
 git pull
 docker compose build
 docker compose up -d
@@ -163,20 +173,24 @@ docker compose up -d
 
 ## Оновлення залежностей
 
-Backend встановлює точні версії з `backend/requirements.lock`, тож збірка не змінюється від
-нових релізів бібліотек. Щоб оновити залежності, змініть `pyproject.toml` (за потреби) і
-перегенеруйте lock в образі `python:3.12-slim`:
+Backend і analyzer ставлять точні версії з `uv.lock` (`uv sync --locked` у Dockerfile), тож
+збірка не змінюється від нових релізів бібліотек. Python — 3.14.7 (`.python-version`,
+базовий образ `python:3.14.7-slim`). Щоб оновити залежності:
 
 ```bash
-docker run --rm -v "$PWD/backend:/src:ro" python:3.12-slim sh -c "mkdir /tmp/b && cd /src && tar --exclude=.venv --exclude=__pycache__ -cf - . | tar -xf - -C /tmp/b && cd /tmp/b && pip install -q . && pip freeze --exclude cyberwatch-backend" > freeze.txt
+cd CyberWatch_AIagents/backend
+uv lock --upgrade-package fastapi   # одну бібліотеку; `uv lock --upgrade` — усі
+uv sync --locked
+uv run pytest && uv run pytest -m mcp_live
 ```
 
-У Git Bash на Windows додайте перед командою `MSYS_NO_PATHCONV=1`. Перенесіть рядки з `==` у
-`backend/requirements.lock`, перезберіть образ і прогоніть тести.
+Для `analyzer/` — те саме в його каталозі. Закомітьте змінений `uv.lock` і перезберіть
+образи (`docker compose build`).
 
 ## Відкат
 
 ```powershell
+cd CyberWatch_AIagents
 git checkout v1.0.0
 docker compose build
 docker compose up -d

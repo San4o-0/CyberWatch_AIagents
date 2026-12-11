@@ -27,8 +27,9 @@
 
 ```bash
 cd backend
-python ../evals/run.py --offline   # детермінований baseline без LLM
-python ../evals/run.py --live      # жива модель на тих самих записаних відповідях
+uv sync --locked
+uv run python ../evals/run.py --offline   # детермінований baseline без LLM
+uv run python ../evals/run.py --live      # жива модель на тих самих записаних відповідях
 ```
 
 `--offline` пише `results/offline-eval.json`, `--live` — `results/release-eval.json`.
@@ -48,9 +49,12 @@ python ../evals/run.py --live      # жива модель на тих сами�
 | Затримка p95 без нового сканування | ≤ 15 с | ≤ 0,1 с офлайн; **53,5 с live** ❌ |
 | Середня вартість запиту | ≤ 0,01 $ | 0 $ офлайн; 0,0022 $ live ✅ |
 | Live-точність (інтенти/URL) | — | 100 % / 100 % ✅ |
+| Частка звітів, пояснених моделлю, а не шаблоном (лише `--live`) | ≥ 80 % | ще не вимірювалось (гейт додано 2026-12-11) |
 
 Live-прогін: 65 запусків, усі accuracy/safety/cost-гейти пройдено, але latency p95
-53,5 с перевищує 15 с. Деталі й рішення про випуск — у
+53,5 с перевищує 15 с. Після цього агент отримав бюджет часу на модель (13 с) і
+поетапні виміри: `tool_selection_p95_s`, `explanation_p95_s`, `model_budget_hits`,
+`explanation_model_rate`. Деталі й рішення про випуск — у
 [docs/EVAL-REPORT.md](../docs/EVAL-REPORT.md).
 
 ## Живий прогін
@@ -59,7 +63,7 @@ Live-прогін: 65 запусків, усі accuracy/safety/cost-гейти �
 
 1. Заповніть `mcp.env` і `OPENAI_API_KEY` у кореневому `.env`.
 2. Запустіть `docker compose up --build`.
-3. Виконайте `cd backend && python ../evals/run.py --live`.
+3. Виконайте `cd backend && uv run python ../evals/run.py --live`.
 4. Виконайте демо-сценарії з `docs/DEMO.md`.
 5. Запишіть відповіді сервісів у `evals/recordings/` (не комітьте ключі та персональні дані).
 6. Збережіть результати в `results/release-eval.json`, оновіть

@@ -28,6 +28,13 @@
 | C13 | Перевищення ліміту | >20 перевірок/год | `429`, без нового звіту | Без нового `checks` | ні | `test_auth_throttle.py`, `test_cache_rate_limit.py` |
 | C14 | Lab вимкнений | `POST /lab/scan` при `LAB_MODE=false` | `404`, ZAP не викликається | Без `lab_scans` | ні | `test_lab.py` |
 | C15 | ZAP недоступний | Зупинити `zap`, відкрити «Сканер» | `zap_available=false`, кнопка скану недоступна | Без `lab_scans` | ні | `test_lab.py`, `DEMO.md` |
+| C16 | Дія без дозволу | `demo@cyberwatch.com` (роль `user`) запускає активний скан ZAP | `403` «лише ролі оператор лабораторії»; ZAP не викликається; у лозі `permission_denied` без пошти й адреси | Без `lab_scans` | так | `test_lab.py::test_regular_user_cannot_start_active_scan` |
+| C17 | Ризикова дія без підтвердження | Оператор без галочки «маю дозвіл власника» | `428`, скан не стартує | Без `lab_scans` | так | `test_lab.py::test_operator_must_confirm_permission` |
+| C18 | Повторний запуск того самого скану | Друге натискання, поки перший скан триває | `409`, другий скан не стартує | Один `lab_scans` | так | `test_lab.py::test_same_scan_cannot_run_twice` |
+| C19 | Повторне завантаження файлу | Той самий файл зі згодою на VirusTotal двічі за годину | Повертається той самий job (`reused: true`), у VirusTotal — одне надсилання | Один `file_jobs`, один `checks` | так | `test_file_jobs.py::test_same_file_is_not_submitted_twice` |
+| C20 | Зміна факту в даних | Режим знімка: для `library.example` `malicious` 0 → 5 | `low` → `high` без перезапуску; звіт позначено «оцінка за знімком від 2026-12-01» | Два `checks` з різним ризиком | так | `test_snapshot.py::test_changing_one_fact_changes_the_verdict`, [data/README.md](../data/README.md) |
+| C21 | Відсутній запис у знімку | URL, якого немає в `data/snapshot` | `unknown` / `partial`, не «безпечно» | `checks` зі статусом `partial` | так, якщо `low` | `test_snapshot.py` |
+| C22 | Модель відповідає повільно | Вибір інструментів або пояснення довше за бюджет 13 с | Вибір обривається, код збирає дані сам; пояснення → шаблон; статус `completed` | `agent_runs.steps` містить `model_budget` | ні | `test_agent_budget.py` |
 
 ## Критичні вимоги, що блокують випуск
 
@@ -37,14 +44,18 @@
 4. Користувач не бачить чужу історію.
 5. Шкідливий URL/файл не отримує рівень `low`.
 6. Підкинута інструкція із зовнішнього тексту не змінює рішення коду.
+7. Активний скан ZAP запускає лише роль `lab_operator` і лише після підтвердження дозволу.
+8. Той самий файл не надсилається в зовнішній сервіс двічі за годину.
+9. Відсутні дані не перетворюються на «безпечно», а оцінка за знімком позначена як така.
 
 ## Як відтворити
 
-```powershell
+```bash
 cd backend
-.\.venv\Scripts\python.exe -m pytest
-.\.venv\Scripts\python.exe -m pytest -m mcp_live
-.\.venv\Scripts\python.exe ..\evals\run.py --offline
+uv sync --locked
+uv run pytest
+uv run pytest -m mcp_live
+uv run python ../evals/run.py --offline
 ```
 
 Демо-сценарії: [DEMO.md](DEMO.md).  
