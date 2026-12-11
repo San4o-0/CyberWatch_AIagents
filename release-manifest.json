@@ -3,10 +3,8 @@
   "version": "1.2.0",
   "release_date": "2026-12-11",
   "git_tag": "v1.2.0",
-  "release_status": "conditional",
-  "release_blockers": [
-    "live model latency p95 53.5 s exceeded the 15 s gate on 1.1.0; the 1.2.0 model time budget has not been re-measured live yet"
-  ],
+  "release_status": "release-ready",
+  "release_blockers": [],
   "runtime": {
     "python": "3.14.7",
     "package_manager": "uv 0.12.14",
@@ -17,11 +15,16 @@
     "docker_base_image": "python:3.14.7-slim"
   },
   "ai_model": {
-    "provider": "OpenCode Go",
-    "base_url": "https://opencode.ai/inference/go/openai/v1",
-    "model": "deepseek-v4.1-flash",
-    "configurable_via": "OPENAI_MODEL / OPENAI_BASE_URL",
-    "fallback": "deterministic template report without AI"
+    "provider": "OpenAI",
+    "base_url": "https://api.openai.com/v1",
+    "model": "gpt-4o-mini-2024-07-18",
+    "prices_per_1m_tokens_usd": {
+      "input": 0.15,
+      "output": 0.6
+    },
+    "configurable_via": "OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL",
+    "fallback": "deterministic template report without AI",
+    "not_released": "deepseek-v4.1-flash via OpenCode Go: failed the latency gate on 1.1.0, not re-measured on 1.2.0"
   },
   "prompt_version": "1.3.0",
   "agent_limits": {
@@ -43,16 +46,23 @@
     "offline_note": "Synthetic fixtures; deterministic agent on recorded service responses.",
     "live": "results/release-eval.json",
     "live_log": "results/release-eval.log",
-    "live_status": "failed_latency_gate (1.1.0); not yet re-run on 1.2.0",
-    "live_note": "Accuracy, safety and cost gates passed; latency p95 53.5 s > 15 s.",
+    "live_status": "passed",
+    "live_note": "1.2.0 with gpt-4o-mini-2024-07-18: all gates passed; latency p95 9.3 s, 55/55 explanations by the model, 0.0007 USD per request",
     "report": "docs/EVAL-REPORT.md",
     "new_gates": {
       "agent_explanation_rate": ">= 0.8 (live only, fixed 2026-12-11 before the next live run)"
+    },
+    "previous_live": "results/release-eval-1.1.0-deepseek.json (failed latency gate, p95 53.5 s)",
+    "end_to_end": {
+      "live_without_model": "results/live-app-run-live.json (16/16)",
+      "live_with_model": "results/live-app-run-live-model.json (16/16)",
+      "snapshot": "results/live-app-run-snapshot.json (8/8)",
+      "masked_trace": "results/masked-trace-permission-denied.log"
     }
   },
   "release_decision": {
     "deterministic_fallback": "release-ready",
-    "llm_path": "conditional: model time is capped at 13 s per request with template fallback; needs a live re-run to confirm latency and explanation rate; disable with OPENAI_API_KEY unset"
+    "llm_path": "release-ready with gpt-4o-mini-2024-07-18 via OpenAI; any other model needs its own live eval"
   },
   "files": {
     "sha256_endpoint": "/files/check",

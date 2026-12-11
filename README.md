@@ -145,9 +145,26 @@ XON_FALLBACK=true
 чесно підписується `XposedOrNot`. Увімкніть це лише за згодою користувача; для
 демо краще брати тестові адреси.
 
-## OpenCode Go
+## Модель
 
-Модель підключається через OpenAI-сумісний endpoint OpenCode Go:
+**Перевірена конфігурація релізу 1.2.0** (live eval 2026-12-11: усі гейти, p95 9.3 с,
+0.0007 $ на запит):
+
+```env
+OPENAI_API_KEY=sk-...
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4o-mini-2024-07-18
+OPENAI_INPUT_PRICE_PER_1M=0.15
+OPENAI_OUTPUT_PRICE_PER_1M=0.60
+```
+
+Ключ, адреса й ціни мають бути від одного провайдера: ключ OpenAI з адресою OpenCode
+піде чужому сервісу. Порожній `OPENAI_BASE_URL=` означає адресу OpenAI.
+
+### OpenCode Go
+
+Альтернатива — OpenAI-сумісний endpoint OpenCode Go. `deepseek-v4.1-flash` на 1.1.0
+провалив гейт затримки (p95 53.5 с), тож перед випуском з ним потрібен новий live-прогін:
 
 ```env
 OPENAI_API_KEY=oc_sk_...
@@ -412,10 +429,11 @@ uv run python ../evals/run.py --live
 детерміновані й не потребують ключів; вони перевіряють логіку сигналів, цитати, вибір
 інструментів, injection-захист і HIBP-маскування. Результат — `results/offline-eval.json`.
 `--live` використовує ту саму базу й записані відповіді сервісів, але викликає живу
-модель; результат — `results/release-eval.json`. Live-прогін дав 100 % точності й
-0.0022 $ на запит, але latency p95 53.5 с перевищує поріг 15 с. Після цього агент
-отримав бюджет часу на модель, а eval — поетапні виміри й гейт «≥ 80 % звітів пояснила
-модель», зафіксований до наступного live-прогону. Деталі — в
+модель; результат — `results/release-eval.json`. Перший live-прогін (1.1.0,
+deepseek-v4.1-flash) провалив latency: p95 53.5 с > 15 с. Після цього агент отримав
+бюджет часу на модель, а eval — поетапні виміри й гейт «≥ 80 % звітів пояснила модель».
+Live-прогін 1.2.0 з `gpt-4o-mini-2024-07-18` пройшов усі гейти: p95 9.3 с, 100 %
+пояснень моделлю, 0.0007 $ на запит. Деталі — в
 [evals/README.md](evals/README.md) і [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Контрольні приклади та готовність до випуску
@@ -426,10 +444,11 @@ uv run python ../evals/run.py --live
   в `results/live-app-run-live.json` і `results/live-app-run-snapshot.json`.
 - Звіт про оцінювання AI: [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 - Офлайн-гейт: `results/offline-eval.json` — пройдено.
-- Live-прогін моделі: `results/release-eval.json` — 65/65 запусків, точність 100 %,
-  вартість 0.0022 $, але latency p95 **53.5 с** проти порогу 15 с → гейт не пройдено.
-- Статус релізу: **conditional** — deterministic fallback готовий до випуску, а
-  LLM-шлях заблокований за latency.
+- Live-прогін моделі 1.2.0: `results/release-eval.json` — 65 запусків, `gpt-4o-mini`,
+  точність 100 %, p95 **9.3 с**, 0.0007 $ на запит, усі гейти пройдено. Попередній
+  невдалий прогін (deepseek, p95 53.5 с) — `results/release-eval-1.1.0-deepseek.json`.
+- Статус релізу: **release-ready** для `gpt-4o-mini` через OpenAI і для
+  детермінованого шляху без моделі; deepseek через OpenCode потребує нового прогону.
 - Критичні блокери: витік повної пошти, зовнішній submit без згоди, доступ до чужої
   історії, шкідливий URL/файл із рівнем `low`, дубль після повторного підтвердження,
   latency live-моделі понад поріг.
@@ -449,7 +468,7 @@ uv run python ../evals/run.py --live
 | Роль `staff` для небезпечних кнопок | Роль `lab_operator` для активного скану ZAP, `403` для інших і масковий слід `permission_denied` | [api/lab.py](backend/app/api/lab.py), `test_lab.py::test_regular_user_cannot_start_active_scan` |
 | Захист від повтору після збою | Повторне підтвердження повертає збережений результат; той самий файл не надсилається двічі; другий скан тієї самої адреси — `409` | `test_file_jobs.py::test_same_file_is_not_submitted_twice`, `test_lab.py::test_same_scan_cannot_run_twice` |
 | Записані відповіді для контрольованих показів | Контрольований знімок `data/snapshot` з датою: вік домену рахується від дати знімка, кеш вимкнено, відсутній запис дає `unknown`. Зміна одного факту змінює вердикт без перезапуску | [data/README.md](data/README.md), `tests/integration/test_snapshot.py` |
-| Набір випуску й рішення `allow` / `block` / `incomplete` | Офлайн- і live-гейти, статус `conditional` після провалу latency, новий гейт частки пояснень моделі, зафіксований до прогону | [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/*.json` |
+| Набір випуску й рішення `allow` / `block` / `incomplete` | Офлайн- і live-гейти; провал latency на 1.1.0 → бюджет моделі й гейт частки пояснень, зафіксований до прогону → `release-ready` на 1.2.0 | [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/*.json` |
 | Журнал перебігу із затримкою, token і вартістю | `agent_runs.steps`: хто викликав інструмент (модель чи код), `duration_ms` для кожного кроку моделі, інструменту й пояснення, token і cost | `test_agent_budget.py`, `/metrics` |
 | Відкат версії | Тег + інструкція; LLM вимикається змінною, і застосунок переходить на детермінований шлях | розділ «Реліз і відкат» |
 
@@ -523,10 +542,9 @@ uv run python ../evals/run.py --live
 - Вимкнути проблемну функцію без відкату коду: LLM — прибрати `OPENAI_API_KEY`;
   повільну модель — зменшити `AGENT_MODEL_BUDGET_S`; lab — `LAB_MODE=false`;
   зовнішні API — `DATA_SNAPSHOT_PATH` (лише знімок).
-- Live-eval виконано: accuracy/safety/cost — у межах, latency p95 53.5 с > 15 с.
-  LLM-шлях позначений `conditional`; deterministic fallback готовий до випуску.
-  Після цього додано бюджет часу моделі; повторний live-прогін на новій версії ще не
-  виконано (потрібен ключ моделі). Деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
+- Live-eval 1.2.0 (`gpt-4o-mini-2024-07-18`): усі гейти пройдено, p95 9.3 с. Модель для
+  релізу: `OPENAI_BASE_URL=https://api.openai.com/v1`, `OPENAI_MODEL=gpt-4o-mini-2024-07-18`.
+  Деталі — [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md).
 
 ## Команда і внесок
 

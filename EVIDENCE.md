@@ -32,7 +32,8 @@ uv sync --locked && uv run pytest && uv run pytest -m mcp_live && uv run python 
 | **Безпека й керованість** | Права на дію (роль `lab_operator`), підтвердження, захист від дублювання, SSRF, маскування пошти, ізоляція історії, недовірений зовнішній текст | `tests/integration/test_lab.py`, `test_file_jobs.py`, `test_auth_checks.py`, `tests/unit/test_ssrf_guard.py`, `test_untrusted.py`, [DEMO → Сценарій 9](docs/DEMO.md) |
 | ↳ недозволена дія зупинена, доказ у стані й сліді | `403`, `lab_scans` без змін, у лозі `permission_denied` лише з хешами | `test_lab.py::test_regular_user_cannot_start_active_scan` |
 | **Якість і відтворюваність** | Тести коду, offline/live eval, пороги до прогону, рішення про випуск і його межа | [docs/CONTROL-MATRIX.md](docs/CONTROL-MATRIX.md), [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/offline-eval.json`, `results/release-eval.json`, CI `.github/workflows/ci.yml` |
-| ↳ наскрізний живий прогін розгорнутого застосунку | 16/16 на живих сервісах + ZAP, 8/8 на знімку, збій БД, масковий слід відмови (2026-12-11, без моделі) | [evals/live_app_run.py](evals/live_app_run.py), `results/live-app-run-live.json`, `results/live-app-run-snapshot.json`, `results/masked-trace-permission-denied.log`, [EVAL-REPORT → наскрізний прогін](docs/EVAL-REPORT.md) |
+| ↳ live eval моделі (65 запусків) | 1.2.0, gpt-4o-mini: усі гейти, p95 9.3 с, 55/55 пояснень моделлю; невдала спроба 1.1.0 (deepseek, p95 53.5 с) збережена | `results/release-eval.json`, `results/release-eval.log`, `results/release-eval-1.1.0-deepseek.json` |
+| ↳ наскрізний живий прогін розгорнутого застосунку | 16/16 на живих сервісах + ZAP без моделі й 16/16 із живою моделлю gpt-4o-mini, 8/8 на знімку, збій БД, масковий слід відмови (2026-12-11) | [evals/live_app_run.py](evals/live_app_run.py), `results/live-app-run-live.json`, `results/live-app-run-live-model.json`, `results/live-app-run-snapshot.json`, `results/masked-trace-permission-denied.log`, [EVAL-REPORT → наскрізний прогін](docs/EVAL-REPORT.md) |
 
 ## Теми курсу 1–8
 
@@ -93,6 +94,7 @@ git log --author="<ім'я автора>" --oneline
 
 - **Детермінований шлях** (без моделі або коли модель не встигла): усі офлайн-гейти пройдено.
   Готовий до випуску.
-- **LLM-шлях:** `conditional`. На 1.1.0 провалено latency (p95 53.5 с > 15 с). У 1.2.0 час
-  моделі обмежено конструкцією, але повторного live-прогону ще не було, а гейт частки пояснень
-  моделі ще не виміряно.
+- **LLM-шлях:** `release-ready` з `gpt-4o-mini-2024-07-18` через OpenAI. Live-eval 2026-12-11:
+  усі гейти, p95 9.3 с (на 1.1.0 з deepseek було 53.5 с), 55/55 звітів пояснила модель,
+  0.0007 $ на запит. **Межа:** висновок не переноситься на іншу модель; deepseek через
+  OpenCode на 1.2.0 не вимірювався.
