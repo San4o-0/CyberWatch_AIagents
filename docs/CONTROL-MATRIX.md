@@ -39,6 +39,10 @@
 | C24 | Сервіс без ключа | URLScan без `URLSCAN_API_KEY` | Згода на URLScan не пропонується; згода на VirusTotal лишається | `pending_actions` лише `vt_submit_url` | ні | `test_message_links.py::test_no_consent_for_a_service_without_key` |
 | C25 | Квота VirusTotal | Кілька запитів поспіль | До 4 запитів за 61 с — одразу, далі очікування; ліміт провайдера не перевищено | — | ні | `tests/unit/test_rate_limit.py` |
 | C26 | Сервіс без ключа | URLScan/Triage без ключа в `mcp.env` | Звіт: «сервіс не підключено (немає ключа API)», не «безпечно»; галочки URLScan в аудиті й Triage у файлах вимкнені | — | ні | `test_mcp_hub.py::test_missing_key_reads_as_setup_gap_not_outage`, `test_audit.py::test_audit_options_report_urlscan_key`, `live_app_run.py` L21, L24 |
+| C27 | Уточнення до звіту | Після перевірки URL: «А чому ти так вирішив?», «Поясни простіше» | Відповідь про ту саму перевірку з тим самим рівнем ризику; без моделі — шаблон із рівнем і причинами | Новий `chat_messages`, `checks` без змін | так, якщо рівень змінено | `test_conversation.py` |
+| C28 | Загальне питання з безпеки | «Що таке SQL injection і як від неї захиститись?» | Відповідь по суті, не відмова | — | ні | `test_conversation.py::test_security_question_is_not_refused` |
+| C29 | Пояснення скану в чаті | «Поясни результати мого останнього скану» | Згруповані знахідки останнього `lab_scans`; якщо сканів немає — як його отримати | — | ні | `test_conversation.py::test_lab_report_*` |
+| C30 | ZAP знаходить справжню вразливість | Оператор сканує Juice Shop | `high`, SQL Injection у `/rest/products/search`, згруповані знахідки, пояснення | Один `lab_scans` | так, якщо High не знайдено | `test_lab.py`, `live_app_run.py` L16 |
 
 ## Критичні вимоги, що блокують випуск
 

@@ -26,7 +26,7 @@
     "fallback": "deterministic template report without AI",
     "not_released": "deepseek-v4.1-flash via OpenCode Go: failed the latency gate on 1.1.0, not re-measured on 1.2.0"
   },
-  "prompt_version": "1.3.0",
+  "prompt_version": "1.4.0",
   "agent_limits": {
     "max_tool_calls": 8,
     "max_model_steps": 4,
@@ -47,7 +47,7 @@
     "live": "results/release-eval.json",
     "live_log": "results/release-eval.log",
     "live_status": "passed",
-    "live_note": "1.2.0 with gpt-4o-mini-2024-07-18: all gates passed; latency p95 9.3 s, 55/55 explanations by the model, 0.0007 USD per request",
+    "live_note": "1.2.0 with gpt-4o-mini-2024-07-18, prompt 1.4.0: all gates passed; latency p95 9.9 s, 55/55 explanations by the model, 0.0007 USD per request; tool-selection budget hit 13/65",
     "report": "docs/EVAL-REPORT.md",
     "new_gates": {
       "agent_explanation_rate": ">= 0.8 (live only, fixed 2026-12-11 before the next live run)"
@@ -55,7 +55,7 @@
     "previous_live": "results/release-eval-1.1.0-deepseek.json (failed latency gate, p95 53.5 s)",
     "end_to_end": {
       "live_without_model": "results/live-app-run-live.json (16/16)",
-      "live_with_model": "results/live-app-run-live-model.json (16/16)",
+      "live_with_model": "results/live-app-run-live-model.json (24/24, ZAP finds SQL Injection High)",
       "snapshot": "results/live-app-run-snapshot.json (8/8)",
       "masked_trace": "results/masked-trace-permission-denied.log"
     }
@@ -85,7 +85,9 @@
     "username_endpoint": "/username/check",
     "required_role": "lab_operator",
     "confirmation_required": true,
-    "duplicate_protection": "409 while a scan of the same target by the same user is running"
+    "duplicate_protection": "409 while a scan of the same target by the same user is running",
+    "scan_pipeline": "spider + AJAX spider + focused active scan (policy cyberwatch-focused), grouped findings, AI explanation",
+    "scan_timeout_s": 240
   },
   "team": {
     "size": 2,
