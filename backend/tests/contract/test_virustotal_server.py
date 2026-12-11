@@ -11,7 +11,7 @@ from mcp_servers.virustotal import server
 
 @pytest.fixture(autouse=True)
 def _no_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(server.RATE_LIMITER, "min_interval_s", 0)
+    monkeypatch.setattr(server.RATE_LIMITER, "window_s", 0)
 
 
 @pytest.fixture(autouse=True)

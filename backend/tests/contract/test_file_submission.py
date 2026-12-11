@@ -20,7 +20,7 @@ def quarantined(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("MCP_ENV_FILE", raising=False)
     monkeypatch.setenv("VIRUSTOTAL_API_KEY", "vt-key")
     monkeypatch.setenv("TRIAGE_API_KEY", "triage-key")
-    monkeypatch.setattr(virustotal.RATE_LIMITER, "min_interval_s", 0)
+    monkeypatch.setattr(virustotal.RATE_LIMITER, "window_s", 0)
     monkeypatch.setattr(triage.RATE_LIMITER, "min_interval_s", 0)
     path = tmp_path / "job.bin"
     path.write_bytes(SAMPLE)

@@ -15,11 +15,15 @@ from mcp_servers.common.env import load_api_key
 from mcp_servers.common.errors import ToolError, ToolErrorCode, error_payload
 from mcp_servers.common.http import fetch_json
 from mcp_servers.common.quarantine import neutral_name, read_quarantined
-from mcp_servers.common.rate_limit import AsyncRateLimiter
+from mcp_servers.common.rate_limit import WindowRateLimiter
 from mcp_servers.common.validation import normalize_domain, normalize_url
 
 mcp = MCPServer("virustotal-mcp")
-RATE_LIMITER = AsyncRateLimiter(float(os.environ.get("VIRUSTOTAL_MIN_INTERVAL_S", "15")))
+# Free public API: 4 requests per minute. A 61 s window keeps a margin for clock skew.
+RATE_LIMITER = WindowRateLimiter(
+    int(os.environ.get("VIRUSTOTAL_REQUESTS_PER_MINUTE", "4")),
+    float(os.environ.get("VIRUSTOTAL_RATE_WINDOW_S", "61")),
+)
 BASE_URL = os.environ.get("VIRUSTOTAL_BASE_URL", "https://www.virustotal.com/api/v3").rstrip("/")
 
 
