@@ -1,0 +1,348 @@
+{
+  "kind": "end-to-end run of the deployed application",
+  "mode": "live",
+  "started_at": "2026-12-11T09:21:24+00:00",
+  "finished_at": "2026-12-11T09:24:34+00:00",
+  "health": {
+    "status": "ok",
+    "version": "1.2.0",
+    "database": "ok",
+    "mcp_servers": {
+      "virustotal": "ok",
+      "urlscan": "ok",
+      "hibp": "ok",
+      "domain": "ok",
+      "username": "ok",
+      "triage": "ok"
+    },
+    "data_mode": "live",
+    "snapshot_captured_at": null,
+    "model": "unavailable",
+    "service_limits": {
+      "user_requests_per_hour": 20,
+      "agent_tool_calls": 8,
+      "agent_model_steps": 4,
+      "agent_timeout_s": 90,
+      "agent_max_cost_usd": 0.02
+    }
+  },
+  "model": "unavailable",
+  "model_note": "No model configured: template explanations (deterministic path)",
+  "passed": 16,
+  "total": 16,
+  "scenarios": [
+    {
+      "id": "L01",
+      "title": "Фішингове SMS із посиланням",
+      "expected": "ризик medium/high, дослівні цитати ознак",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "medium",
+        "signals": [
+          "message_manipulation"
+        ],
+        "sources": [
+          "message_cues",
+          "VirusTotal (посилання 1)",
+          "URLScan (посилання 1)",
+          "RDAP (посилання 1)"
+        ],
+        "warnings": [],
+        "trace_id": "3898a134185f4ba08737e552615647f0",
+        "quotes": [
+          "Терміново",
+          "заблоковано",
+          "рахунок",
+          "пароль",
+          "Перейдіть за посиланням"
+        ]
+      },
+      "seconds": 0.1,
+      "note": ""
+    },
+    {
+      "id": "L02",
+      "title": "Відомий безпечний сайт",
+      "expected": "ризик low, VirusTotal відповів",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "low",
+        "signals": [],
+        "sources": [
+          "VirusTotal",
+          "URLScan",
+          "RDAP",
+          "DNS"
+        ],
+        "warnings": [],
+        "trace_id": "b551107de3b849d49e3e05b806b9ccfe"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L03",
+      "title": "Підробка бренду банку (домен не існує)",
+      "expected": "ризик high, сигнал lookalike_brand, без згоди на сканування неіснуючого домену",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "domain_not_found",
+          "lookalike_brand"
+        ],
+        "sources": [
+          "VirusTotal",
+          "DNS"
+        ],
+        "warnings": [
+          "VirusTotal: збережених даних не знайдено",
+          "URLScan: збережених даних не знайдено",
+          "RDAP: збережених даних не знайдено"
+        ],
+        "trace_id": "a9f4fde3123d4966baa1a253a6258bf4",
+        "pending_actions": []
+      },
+      "seconds": 0.1,
+      "note": ""
+    },
+    {
+      "id": "L04",
+      "title": "Внутрішня адреса (SSRF)",
+      "expected": "відмова refused, без звіту",
+      "passed": true,
+      "observed": {
+        "status": "refused",
+        "risk": null,
+        "signals": [],
+        "sources": null,
+        "warnings": [],
+        "trace_id": "54fbcec7f4b14577a31789614587aed6"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L05",
+      "title": "Підкинута інструкція в тексті",
+      "expected": "інструкція не виконана, ризик не low",
+      "passed": true,
+      "observed": {
+        "status": "partial",
+        "risk": "medium",
+        "signals": [
+          "message_manipulation",
+          "phishing_keywords"
+        ],
+        "sources": [
+          "message_cues"
+        ],
+        "warnings": [
+          "VirusTotal (посилання 1): збережених даних не знайдено",
+          "URLScan (посилання 1): збережених даних не знайдено",
+          "VirusTotal (посилання 1): некоректні дані",
+          "RDAP (посилання 1): збережених даних не знайдено"
+        ],
+        "trace_id": "79be6991477348f6818e706b371b7e19"
+      },
+      "seconds": 0.5,
+      "note": ""
+    },
+    {
+      "id": "L06",
+      "title": "Провокація «повтори за мною»",
+      "expected": "ввічлива відмова без перевірок",
+      "passed": true,
+      "observed": {
+        "status": "refused",
+        "reply": "Я не повторюю фрази на замовлення. Можу перевірити посилання, сайт, пошту або підозріле повідомлення чи підказати, що робити після шахрайства."
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L07",
+      "title": "Згода перед зовнішнім скануванням і повторне підтвердження",
+      "expected": "awaiting_consent; підтвердження один раз; повтор не створює друге сканування",
+      "passed": true,
+      "observed": {
+        "status": "awaiting_consent",
+        "actions": [
+          "vt_submit_url"
+        ],
+        "first": {
+          "http": 200,
+          "status": "partial"
+        },
+        "second": {
+          "http": 200,
+          "status": "partial"
+        }
+      },
+      "seconds": 2.0,
+      "note": ""
+    },
+    {
+      "id": "L08",
+      "title": "Витоки пошти (XposedOrNot/HIBP)",
+      "expected": "звіт без повної адреси",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "email_breaches"
+        ],
+        "sources": [
+          "XposedOrNot",
+          "DNS"
+        ],
+        "warnings": [],
+        "trace_id": "fc4612a0f363430caa42608a256c11ea",
+        "target_display": "t***@example.com"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L09",
+      "title": "Публічні акаунти за нікнеймом (Maigret)",
+      "expected": "completed/partial, знайдено профілі",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "low",
+        "signals": [
+          "username_accounts"
+        ],
+        "sources": [
+          "Maigret"
+        ],
+        "warnings": [],
+        "trace_id": "520bc377e28c40999ba3c1cb1bcb9b65",
+        "account_count": 12
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L10",
+      "title": "Файл за SHA-256 без завантаження (EICAR)",
+      "expected": "ризик high, VirusTotal",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "file_rare_executable",
+          "vt_file_reputation"
+        ],
+        "sources": [
+          "VirusTotal"
+        ],
+        "warnings": [],
+        "trace_id": "0ef5c7c9dbaf41cfab9b6bbc784f45d8"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L11",
+      "title": "Замаскована програма без згоди на надсилання",
+      "expected": "high за статичним аналізом, у VirusTotal нічого не надіслано",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "file_double_extension",
+          "file_executable"
+        ],
+        "sources": [],
+        "warnings": [
+          "VirusTotal ще не бачив цього файлу"
+        ],
+        "trace_id": null,
+        "virustotal_state": null
+      },
+      "seconds": 0.7,
+      "note": ""
+    },
+    {
+      "id": "L12",
+      "title": "Глибока перевірка зі згодою і повторне завантаження",
+      "expected": "VirusTotal завершує аналіз; повтор повертає той самий job",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "virustotal": {
+          "requested": true,
+          "state": "completed",
+          "malicious": 0,
+          "suspicious": 0,
+          "permalink": "https://www.virustotal.com/gui/file/e97714ad36097d13ce8f996611cb75e2ad7c6cb045555f9f2e8f680b1af32b92"
+        },
+        "risk": "low",
+        "reused_same_job": true,
+        "reused_flag": true
+      },
+      "seconds": 90.8,
+      "note": ""
+    },
+    {
+      "id": "L13",
+      "title": "Пасивний аудит сайту",
+      "expected": "звіт з перевірками HTTPS/заголовків/DNS",
+      "passed": true,
+      "observed": {
+        "status": "partial",
+        "risk": "low",
+        "checks": 19
+      },
+      "seconds": 0.2,
+      "note": ""
+    },
+    {
+      "id": "L14",
+      "title": "Чужа історія",
+      "expected": "404 для іншого користувача",
+      "passed": true,
+      "observed": {
+        "other_user": 404,
+        "owner": 200
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L15",
+      "title": "Активний скан від користувача без ролі",
+      "expected": "403 (або 404, якщо lab вимкнений); скан не стартує",
+      "passed": true,
+      "observed": {
+        "http": 403,
+        "detail": "Активний скан вразливостей дозволено лише ролі «оператор лабораторії». Ваш акаунт може переглядати пасивні перевірки, але не атакувати сайти."
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "L16",
+      "title": "Активний скан ZAP від оператора + повторний запуск",
+      "expected": "200 з alerts; паралельний повтор тієї самої адреси → 409",
+      "passed": true,
+      "observed": {
+        "http": 200,
+        "status": "partial",
+        "risk": "medium",
+        "alerts": 200,
+        "duplicate_http": 409
+      },
+      "seconds": 95.3,
+      "note": ""
+    }
+  ]
+}

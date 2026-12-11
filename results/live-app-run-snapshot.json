@@ -1,0 +1,203 @@
+{
+  "kind": "end-to-end run of the deployed application",
+  "mode": "snapshot",
+  "started_at": "2026-12-11T09:24:57+00:00",
+  "finished_at": "2026-12-11T09:24:58+00:00",
+  "health": {
+    "status": "ok",
+    "version": "1.2.0",
+    "database": "ok",
+    "mcp_servers": {
+      "virustotal": "snapshot",
+      "urlscan": "snapshot",
+      "hibp": "snapshot",
+      "domain": "snapshot",
+      "username": "snapshot",
+      "triage": "snapshot"
+    },
+    "data_mode": "snapshot",
+    "snapshot_captured_at": "2026-12-01T09:00:00Z",
+    "model": "unavailable",
+    "service_limits": {
+      "user_requests_per_hour": 20,
+      "agent_tool_calls": 8,
+      "agent_model_steps": 4,
+      "agent_timeout_s": 90,
+      "agent_max_cost_usd": 0.02
+    }
+  },
+  "model": "unavailable",
+  "model_note": "No model configured: template explanations (deterministic path)",
+  "passed": 8,
+  "total": 8,
+  "scenarios": [
+    {
+      "id": "S01",
+      "title": "Знімок: https://library.example/catalog",
+      "expected": "ризик low, позначка знімка",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "low",
+        "signals": [],
+        "sources": [
+          "VirusTotal",
+          "URLScan",
+          "RDAP",
+          "DNS"
+        ],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів."
+        ],
+        "trace_id": "fda4948c789e4caf9b49e70ca9c6dd6e"
+      },
+      "seconds": 0.1,
+      "note": ""
+    },
+    {
+      "id": "S02",
+      "title": "Знімок: https://parcel-delivery.example/pay",
+      "expected": "ризик high, позначка знімка",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "domain_new",
+          "urlscan_verdict",
+          "vt_url_reputation"
+        ],
+        "sources": [
+          "VirusTotal",
+          "URLScan",
+          "RDAP",
+          "DNS"
+        ],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів."
+        ],
+        "trace_id": "ef8e2fc0733849f79cc98497ddc27517"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S03",
+      "title": "Знімок: https://new-shop.example/",
+      "expected": "ризик medium, позначка знімка",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "medium",
+        "signals": [
+          "domain_new"
+        ],
+        "sources": [
+          "VirusTotal",
+          "RDAP",
+          "DNS"
+        ],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів.",
+          "URLScan: збережених даних не знайдено"
+        ],
+        "trace_id": "8b2042e135274b91af5a96b825835d8c"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S04",
+      "title": "Знімок: https://not-in-snapshot.example/",
+      "expected": "ризик unknown, позначка знімка",
+      "passed": true,
+      "observed": {
+        "status": "partial",
+        "risk": "unknown",
+        "signals": [],
+        "sources": [],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів.",
+          "VirusTotal: сервіс недоступний",
+          "URLScan: сервіс недоступний",
+          "RDAP: сервіс недоступний",
+          "DNS: сервіс недоступний"
+        ],
+        "trace_id": "82e7d34399f04099bf08655f7d07f494"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S05",
+      "title": "Знімок: пошта з витоком і без",
+      "expected": "medium і low, без повної адреси",
+      "passed": true,
+      "observed": {
+        "student": "medium",
+        "clean": "low"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S06",
+      "title": "Знімок: нікнейм",
+      "expected": "3 акаунти, ризик low",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "low",
+        "signals": [
+          "username_accounts"
+        ],
+        "sources": [
+          "Maigret"
+        ],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів."
+        ],
+        "trace_id": "ec9e86f658d941eeb9436e5440004e4a"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S07",
+      "title": "Знімок: файл EICAR за хешем",
+      "expected": "high",
+      "passed": true,
+      "observed": {
+        "status": "completed",
+        "risk": "high",
+        "signals": [
+          "file_rare_executable",
+          "vt_file_reputation"
+        ],
+        "sources": [
+          "VirusTotal"
+        ],
+        "warnings": [
+          "Оцінка за контрольованим знімком даних від 2026-12-01, а не поточна перевірка сервісів."
+        ],
+        "trace_id": "69d4651ce5264ccba9fc7aa0599a907b"
+      },
+      "seconds": 0.0,
+      "note": ""
+    },
+    {
+      "id": "S08",
+      "title": "Знімок: зовнішнє надсилання недоступне",
+      "expected": "VirusTotal/Triage вимкнені в опціях",
+      "passed": true,
+      "observed": {
+        "max_upload_mb": 150,
+        "virustotal": false,
+        "triage": false,
+        "analyzer": true
+      },
+      "seconds": 0.1,
+      "note": ""
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# 2026-12-11, live stack 1.2.0: demo@cyberwatch.com (role user) -> POST /lab/scan
+# Masked: no e-mail, no target URL; user/target are short SHA-256 prefixes.
+# Find the failing component by trace_id: logger cyberwatch.lab, event permission_denied.
+{"timestamp": "2026-12-11T09:25:40.902084+00:00", "level": "WARNING", "logger": "cyberwatch.lab", "message": "lab scan denied", "trace_id": "9428cef7e21a415ba6c2e8ab52b260a4", "event": "permission_denied", "action": "lab_scan", "reason": "role", "user": "45f227408184", "target": "92712b81dddb"}
+{"timestamp": "2026-12-11T09:25:40.903545+00:00", "level": "INFO", "logger": "cyberwatch.api", "message": "request", "trace_id": "9428cef7e21a415ba6c2e8ab52b260a4", "method": "POST", "path": "/lab/scan", "status": 403, "duration_ms": 6.87}
