@@ -61,6 +61,13 @@ def _error(source: str, exc: ToolError) -> dict[str, Any]:
     return payload
 
 
+def _clip(value: Any, limit: int = 1200) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text[:limit] if text else None
+
+
 def _breach_summary(breach: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": breach.get("Name"),
@@ -73,6 +80,14 @@ def _breach_summary(breach: dict[str, Any]) -> dict[str, Any]:
         "is_verified": breach.get("IsVerified"),
         "is_sensitive": breach.get("IsSensitive"),
         "is_spam_list": breach.get("IsSpamList"),
+        "description": _clip(breach.get("Description")),
+        "disclosure_url": breach.get("DisclosureUrl"),
+        "attribution": _clip(breach.get("Attribution"), 500),
+        "is_malware": breach.get("IsMalware"),
+        "is_fabricated": breach.get("IsFabricated"),
+        "is_retired": breach.get("IsRetired"),
+        "is_subscription_free": breach.get("IsSubscriptionFree"),
+        "industry": breach.get("Industry"),
     }
 
 
@@ -83,6 +98,26 @@ def _xon_data_classes(value: Any) -> list[str]:
         parts = value.replace(",", ";").split(";")
         return [part.strip() for part in parts if part.strip()]
     return []
+
+
+def _xon_reference(breach: dict[str, Any]) -> str | None:
+    references = breach.get("references")
+    if isinstance(references, list):
+        for item in references:
+            text = str(item).strip()
+            if text.startswith(("http://", "https://")):
+                return text
+    if isinstance(references, str) and references.startswith(("http://", "https://")):
+        return references
+    return None
+
+
+def _xon_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes"}
 
 
 def _xon_breach_summary(breach: dict[str, Any]) -> dict[str, Any]:
@@ -99,6 +134,16 @@ def _xon_breach_summary(breach: dict[str, Any]) -> dict[str, Any]:
         "is_verified": verified in {"yes", "true", "1"},
         "is_sensitive": bool(breach.get("sensitive") or False),
         "is_spam_list": bool(breach.get("is_spam_list") or False),
+        "description": _clip(
+            breach.get("details") or breach.get("description") or breach.get("summary")
+        ),
+        "disclosure_url": _xon_reference(breach),
+        "attribution": _clip(breach.get("attribution"), 500),
+        "is_malware": _xon_bool(breach.get("malware") or breach.get("is_malware")),
+        "is_fabricated": _xon_bool(breach.get("fabricated") or breach.get("is_fabricated")),
+        "is_retired": _xon_bool(breach.get("retired") or breach.get("is_retired")),
+        "is_subscription_free": None,
+        "industry": breach.get("industry") or breach.get("sector"),
     }
 
 

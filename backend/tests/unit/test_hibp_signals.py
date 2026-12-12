@@ -114,6 +114,43 @@ def test_email_template_has_breach_details() -> None:
     assert report.breaches[0].data_classes == ["Passwords", "Email addresses"]
 
 
+def test_email_template_keeps_breach_context_fields() -> None:
+    item = breach(name="Example", data_classes=["Email addresses", "Passwords"])
+    item.update(
+        {
+            "title": "Example Shop",
+            "domain": "example.com",
+            "added_date": "2025-02-01",
+            "description": "Customer records were exposed.",
+            "disclosure_url": "https://example.com/security",
+            "attribution": "Example Security Team",
+            "is_malware": False,
+            "is_fabricated": False,
+            "is_retired": True,
+            "is_subscription_free": True,
+            "industry": "Retail",
+        }
+    )
+    signals = hibp_signals({"found": True, "breaches": [item]})
+    result = RiskResult(
+        level=RiskLevel.HIGH,
+        signals=signals,
+        sources_answered=["HIBP"],
+        sources_failed=[],
+    )
+    report = template_report(result, kind=CheckKind.EMAIL)
+    breach_item = report.breaches[0]
+    assert breach_item.title == "Example Shop"
+    assert breach_item.domain == "example.com"
+    assert breach_item.added_date == "2025-02-01"
+    assert breach_item.description == "Customer records were exposed."
+    assert breach_item.disclosure_url == "https://example.com/security"
+    assert breach_item.attribution == "Example Security Team"
+    assert breach_item.is_retired is True
+    assert breach_item.is_subscription_free is True
+    assert breach_item.industry == "Retail"
+
+
 def test_email_template_without_breaches_keeps_source() -> None:
     result = RiskResult(
         level=RiskLevel.LOW,

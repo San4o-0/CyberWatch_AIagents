@@ -1,0 +1,45 @@
+# Isolated runner for the scope-bound, read-only engagement agent.
+#
+# Usage (from the repository root):
+#   docker compose -f docker-compose.engagement.yml build
+#   docker compose -f docker-compose.engagement.yml run --rm engagement-agent \
+#     run --roe /roe/roe.json --url https://example.com --ledger /ledger/run.jsonl
+#
+# The container has no database, no API keys and no write access to the source.
+# Only the named /ledger volume is writable.
+name: cyberwatch-engagement
+
+services:
+  engagement-agent:
+    build:
+      context: ./backend
+    entrypoint: ["python", "-m", "app.engagement.cli"]
+    command: ["--help"]
+    # Deliberately no env_file: the runner must not receive DB, OAuth or model keys.
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      ENGAGEMENT_LEDGER_DIR: /ledger
+      CYBERWATCH_ROE_SECRET: ${CYBERWATCH_ROE_SECRET:-}
+    volumes:
+      - ./data/engagement:/roe:ro
+      - engagement_ledger:/ledger
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    networks:
+      - egress
+    restart: "no"
+
+networks:
+  egress:
+    driver: bridge
+
+volumes:
+  engagement_ledger:

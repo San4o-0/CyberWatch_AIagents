@@ -13,6 +13,7 @@ from mcp_servers.common.env import load_setting
 from mcp_servers.common.errors import ToolError, ToolErrorCode, error_payload
 from mcp_servers.common.rate_limit import AsyncRateLimiter
 from mcp_servers.common.validation import normalize_username
+from mcp_servers.username.filtering import filter_username_payload
 
 mcp = MCPServer("username-mcp")
 RATE_LIMITER = AsyncRateLimiter(float(load_setting("MAIGRET_MIN_INTERVAL_S", "2")))
@@ -38,7 +39,6 @@ PRIORITY_SITES = (
     "Snapchat",
     "Tumblr",
     "Bluesky",
-    "VK",
     "Discord",
 )
 
@@ -56,23 +56,23 @@ def _excluded_tags() -> list[str]:
 
 
 def _top_sites() -> int:
-    return _int_setting("MAIGRET_TOP_SITES", 100)
+    return _int_setting("MAIGRET_TOP_SITES", 300)
 
 
 def _max_accounts() -> int:
-    return _int_setting("MAIGRET_MAX_ACCOUNTS", 200)
+    return _int_setting("MAIGRET_MAX_ACCOUNTS", 500)
 
 
 def _timeout_s() -> int:
-    return _int_setting("MAIGRET_TIMEOUT_S", 5)
+    return _int_setting("MAIGRET_TIMEOUT_S", 6)
 
 
 def _hard_timeout_s() -> int:
-    return _int_setting("MAIGRET_HARD_TIMEOUT_S", 20)
+    return _int_setting("MAIGRET_HARD_TIMEOUT_S", 45)
 
 
 def _max_connections() -> int:
-    return _int_setting("MAIGRET_MAX_CONNECTIONS", 50)
+    return _int_setting("MAIGRET_MAX_CONNECTIONS", 60)
 
 
 @lru_cache(maxsize=1)
@@ -249,12 +249,14 @@ async def _search(username: str) -> dict[str, Any]:
             no_progressbar=True,
             is_parsing_enabled=False,
         )
-    return _summarize_results(
-        results,
-        meta,
-        username=username,
-        limit=len(sites),
-        excluded_tags=excluded,
+    return filter_username_payload(
+        _summarize_results(
+            results,
+            meta,
+            username=username,
+            limit=len(sites),
+            excluded_tags=excluded,
+        )
     )
 
 

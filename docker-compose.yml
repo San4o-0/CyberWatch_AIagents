@@ -65,17 +65,26 @@ services:
       TMPDIR: /quarantine
       LAB_MODE: ${LAB_MODE:-false}
       LAB_TARGETS: ${LAB_TARGETS:-http://juice-shop:3000}
+      LAB_REQUIRE_OPERATOR_ROLE: ${LAB_REQUIRE_OPERATOR_ROLE:-false}
       LAB_RATE_LIMIT_PER_HOUR: ${LAB_RATE_LIMIT_PER_HOUR:-5}
       ZAP_API_URL: ${ZAP_API_URL:-http://zap:8080}
       ZAP_API_KEY: ${ZAP_API_KEY:-cyberwatch-lab}
       LAB_SCAN_TIMEOUT_S: ${LAB_SCAN_TIMEOUT_S:-240}
       DATA_SNAPSHOT_PATH: ${DATA_SNAPSHOT_PATH:-}
+      ENGAGEMENT_ENABLED: ${ENGAGEMENT_ENABLED:-false}
+      ENGAGEMENT_REQUIRE_OPERATOR_ROLE: ${ENGAGEMENT_REQUIRE_OPERATOR_ROLE:-false}
+      ENGAGEMENT_RATE_LIMIT_PER_HOUR: ${ENGAGEMENT_RATE_LIMIT_PER_HOUR:-5}
+      ENGAGEMENT_MAX_REQUESTS: ${ENGAGEMENT_MAX_REQUESTS:-20}
+      ENGAGEMENT_LEDGER_DIR: ${ENGAGEMENT_LEDGER_DIR:-/ledger}
+      CYBERWATCH_ROE_SECRET: ${CYBERWATCH_ROE_SECRET:-}
     secrets:
       - mcp_env
     volumes:
       # Controlled data snapshot (synthetic records). Used only when DATA_SNAPSHOT_PATH is set;
       # edit data/snapshot/services.json on the host and the next check sees the change.
       - ./data/snapshot:/snapshot:ro
+      # Hash-chained audit ledger for the /engagement page.
+      - engagement_ledger:/ledger
     networks:
       - default
       - analysis
@@ -210,3 +219,4 @@ secrets:
 
 volumes:
   pgdata:
+  engagement_ledger:

@@ -224,8 +224,13 @@ def _breach_fields(
             items.append(
                 BreachItem(
                     name=str(item["name"]) if item.get("name") is not None else None,
+                    title=str(item["title"]) if item.get("title") is not None else None,
+                    domain=str(item["domain"]) if item.get("domain") is not None else None,
                     breach_date=(
                         str(item["breach_date"]) if item.get("breach_date") is not None else None
+                    ),
+                    added_date=(
+                        str(item["added_date"]) if item.get("added_date") is not None else None
                     ),
                     pwn_count=_optional_int(item.get("pwn_count")),
                     data_classes=(
@@ -246,6 +251,34 @@ def _breach_fields(
                         if isinstance(item.get("is_spam_list"), bool)
                         else None
                     ),
+                    description=(
+                        str(item["description"]) if item.get("description") is not None else None
+                    ),
+                    disclosure_url=(
+                        str(item["disclosure_url"])
+                        if item.get("disclosure_url") is not None
+                        else None
+                    ),
+                    attribution=(
+                        str(item["attribution"]) if item.get("attribution") is not None else None
+                    ),
+                    is_malware=(
+                        item.get("is_malware") if isinstance(item.get("is_malware"), bool) else None
+                    ),
+                    is_fabricated=(
+                        item.get("is_fabricated")
+                        if isinstance(item.get("is_fabricated"), bool)
+                        else None
+                    ),
+                    is_retired=(
+                        item.get("is_retired") if isinstance(item.get("is_retired"), bool) else None
+                    ),
+                    is_subscription_free=(
+                        item.get("is_subscription_free")
+                        if isinstance(item.get("is_subscription_free"), bool)
+                        else None
+                    ),
+                    industry=(str(item["industry"]) if item.get("industry") is not None else None),
                 )
             )
     count = email_signal.value.get("count")
@@ -362,6 +395,12 @@ def template_report(
     )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
     accounts, account_count, account_source, username_unresolved = _username_fields(username_signal)
+    account_checked = (
+        _optional_int(username_signal.value.get("checked")) if username_signal else None
+    )
+    account_answered = (
+        _optional_int(username_signal.value.get("answered")) if username_signal else None
+    )
     if kind is CheckKind.EMAIL and result.sources_answered:
         if breach_source is None:
             breach_source = _email_source(result)
@@ -554,6 +593,8 @@ def template_report(
         accounts=accounts,
         account_count=account_count,
         account_source=account_source,
+        account_checked=account_checked,
+        account_answered=account_answered,
         username_unresolved=username_unresolved,
     )
 
@@ -654,6 +695,12 @@ def validate_explanation(
     )
     breaches, breach_count, breach_source = _breach_fields(email_signal)
     accounts, account_count, account_source, username_unresolved = _username_fields(username_signal)
+    account_checked = (
+        _optional_int(username_signal.value.get("checked")) if username_signal else None
+    )
+    account_answered = (
+        _optional_int(username_signal.value.get("answered")) if username_signal else None
+    )
     if email_signal is None and sources:
         breach_source = next(
             (candidate for candidate in ("XposedOrNot", "HIBP") if candidate in sources),
@@ -678,5 +725,7 @@ def validate_explanation(
         accounts=accounts,
         account_count=account_count,
         account_source=account_source,
+        account_checked=account_checked,
+        account_answered=account_answered,
         username_unresolved=username_unresolved,
     )

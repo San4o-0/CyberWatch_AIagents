@@ -21,6 +21,131 @@ const domainFindings = computed(() =>
   props.report.findings.filter((finding) => finding.signal_id !== 'email_breaches'),
 )
 
+const dataClassLabels: Record<string, string> = {
+  'email addresses': 'Пошта',
+  passwords: 'Пароль',
+  usernames: 'Логін',
+  names: "Ім'я",
+  'phone numbers': 'Телефон',
+  'physical addresses': 'Адреса',
+  'dates of birth': 'Дата народження',
+  'ip addresses': 'IP-адреса',
+  'security questions and answers': 'Контрольне запитання',
+  'credit cards': 'Банківська картка',
+  'bank account numbers': 'Номер рахунку',
+  'social media profiles': 'Соцмережа',
+  'job titles': 'Посада',
+  employers: 'Роботодавець',
+  genders: 'Стать',
+  'geographic locations': 'Місцезнаходження',
+  purchases: 'Покупка',
+  'subscription data': 'Підписка',
+  'auth tokens': 'Токен',
+  'password hints': 'Підказка до пароля',
+  'device information': 'Дані пристрою',
+  'browser user agent details': 'Дані браузера',
+  'spoken languages': 'Мова',
+  'website activity': 'Активність на сайті',
+  'financial transactions': 'Фінансова операція',
+  'education levels': 'Освіта',
+  'marital statuses': 'Сімейний стан',
+  ages: 'Вік',
+  nationalities: 'Громадянство',
+  'passport numbers': 'Паспорт',
+  'national id numbers': 'Ідентифікаційний номер',
+  'tax records': 'Податкові дані',
+  'insurance records': 'Страхові дані',
+  'medical records': 'Медичні дані',
+  'biometric data': 'Біометрія',
+  'chat logs': 'Лог чату',
+  'private messages': 'Приватне повідомлення',
+  photos: 'Фото',
+  videos: 'Відео',
+  'audio recordings': 'Аудіозапис',
+  documents: 'Документ',
+  'calendar events': 'Календар',
+  contacts: 'Контакт',
+  ssn: 'Номер соцстрахування',
+  titles: 'Посада',
+  'vehicle registration numbers': 'Номер авто',
+  'vehicle identification numbers': 'VIN',
+  'browser user agents': 'Дані браузера',
+  'partial credit card data': 'Часткові дані картки',
+  'credit card cvv': 'CVV картки',
+  'account balances': 'Баланс рахунку',
+  'income levels': 'Дохід',
+  'religious beliefs': 'Релігія',
+  'sexual orientations': 'Орієнтація',
+  'political views': 'Політичні погляди',
+  'health insurance information': 'Медична страховка',
+  'drug prescriptions': 'Рецепт',
+  'lab results': 'Аналіз',
+  'fitness data': 'Фітнес-дані',
+  'travel records': 'Поїздка',
+  'flight information': 'Дані рейсу',
+  'hotel stays': 'Готель',
+  'loyalty program data': 'Програма лояльності',
+  'purchase history': 'Історія покупок',
+  'survey responses': 'Відповідь на опитування',
+  'device identifiers': 'Ідентифікатор пристрою',
+  'mac addresses': 'MAC-адреса',
+  'imei numbers': 'IMEI',
+  'call logs': 'Журнал дзвінків',
+  'sms messages': 'SMS',
+}
+
+function dataClassLabel(value: string): string {
+  return dataClassLabels[value.trim().toLowerCase()] ?? value
+}
+
+const classSummary = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of props.report.breaches) {
+    for (const dataClass of item.data_classes) {
+      const label = dataClassLabel(dataClass)
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'uk'))
+    .slice(0, 6)
+})
+
+function safeHttpUrl(value: string | null | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+function breachActions(item: BreachItem): string[] {
+  const classes = item.data_classes.join(' ').toLowerCase()
+  const actions: string[] = []
+  if (/(password|credential|auth token|security question|password hint)/.test(classes)) {
+    actions.push('Змініть пароль на цьому сервісі та всюди, де він повторюється.')
+  }
+  if (/(email address)/.test(classes)) {
+    actions.push('Очікуйте фішингові листи на цю адресу — перевіряйте відправника.')
+  }
+  if (/(phone number)/.test(classes)) {
+    actions.push('Очікуйте SMS-спам або дзвінки; не повідомляйте коди.')
+  }
+  if (/(credit card|bank account|financial|payment)/.test(classes)) {
+    actions.push('Перевірте банківські операції та заблокуйте картку за підозри.')
+  }
+  if (/(physical address|passport|national id)/.test(classes)) {
+    actions.push('Не публікуйте адресу чи документи; стежте за соціальною інженерією.')
+  }
+  if (!actions.length) {
+    actions.push('Перевірте, чи користуєтесь ви цим сервісом, і змініть пароль, якщо так.')
+  }
+  return actions.slice(0, 3)
+}
+
 const filteredBreaches = computed(() => {
   const query = search.value.trim().toLowerCase()
   const items = props.report.breaches.filter((item) => {
@@ -31,6 +156,7 @@ const filteredBreaches = computed(() => {
       item.title,
       item.domain,
       ...item.data_classes,
+      ...item.data_classes.map(dataClassLabel),
     ]
       .filter(Boolean)
       .join(' ')
@@ -91,15 +217,22 @@ function breachFlags(item: BreachItem): string[] {
   if (item.is_verified) flags.push('верифікований')
   if (item.is_sensitive) flags.push('чутливий')
   if (item.is_spam_list) flags.push('спам-список')
+  if (item.is_malware) flags.push('malware')
+  if (item.is_fabricated) flags.push('вигаданий')
+  if (item.is_retired) flags.push('закритий')
   return flags
 }
 
 function visibleClasses(item: BreachItem): string[] {
-  return item.data_classes.slice(0, 6)
+  return item.data_classes.slice(0, 8)
 }
 
 function hiddenClassCount(item: BreachItem): number {
-  return Math.max(0, item.data_classes.length - 6)
+  return Math.max(0, item.data_classes.length - 8)
+}
+
+function hasPasswordClass(item: BreachItem): boolean {
+  return item.data_classes.some((value) => value.toLowerCase().includes('password'))
 }
 
 function printReport(): void {
@@ -136,6 +269,20 @@ function printReport(): void {
         {{ source }} · недоступний
       </span>
     </div>
+
+    <section v-if="classSummary.length" class="report-section">
+      <h3>Що саме було у витоках</h3>
+      <div class="breach-data-chips class-summary">
+        <span v-for="entry in classSummary" :key="entry.label">
+          {{ entry.label }} · {{ entry.count }}
+        </span>
+      </div>
+      <p class="muted small">
+        Джерела повертають категорії даних, а не конкретні значення; цифра — у скількох
+        показаних витоках цей тип зустрівся. Справжні паролі не показуються — лише факт
+        їхнього витоку.
+      </p>
+    </section>
 
     <section v-if="domainFindings.length" class="report-section">
       <h3>Адреса пошти</h3>
@@ -175,6 +322,13 @@ function printReport(): void {
       <p class="muted small breach-result-count">
         Знайдено {{ filteredBreaches.length }} із {{ props.report.breaches.length }} витоків
       </p>
+      <p
+        v-if="props.report.breach_count && props.report.breach_count > props.report.breaches.length"
+        class="muted small"
+      >
+        Показано перші {{ props.report.breaches.length }} із
+        {{ formatCount(props.report.breach_count) }} витоків.
+      </p>
 
       <ul v-if="pagedBreaches.length" class="breach-list">
         <li
@@ -183,11 +337,33 @@ function printReport(): void {
           class="breach-row"
         >
           <div class="breach-row-head">
-            <strong>{{ item.name || item.title || 'Невідомий сервіс' }}</strong>
+            <div>
+              <strong>{{ item.title || item.name || 'Невідомий сервіс' }}</strong>
+              <a
+                v-if="safeHttpUrl(item.domain)"
+                class="breach-domain"
+                :href="safeHttpUrl(item.domain) ?? undefined"
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >
+                {{ item.domain }} ↗
+              </a>
+              <span v-else-if="item.domain" class="breach-domain muted">{{ item.domain }}</span>
+            </div>
             <span v-if="item.breach_date" class="breach-date">{{ item.breach_date }}</span>
           </div>
+
+          <div class="breach-meta">
+            <span v-if="item.pwn_count">Постраждало: {{ formatCount(item.pwn_count) }}</span>
+            <span v-if="item.added_date">Додано: {{ item.added_date }}</span>
+            <span v-if="item.industry">{{ item.industry }}</span>
+          </div>
+
+          <p v-if="item.data_classes.length" class="breach-data-label">Що було у витоку:</p>
           <div v-if="item.data_classes.length" class="breach-data-chips">
-            <span v-for="dataClass in visibleClasses(item)" :key="dataClass">{{ dataClass }}</span>
+            <span v-for="dataClass in visibleClasses(item)" :key="dataClass">
+              {{ dataClassLabel(dataClass) }}
+            </span>
             <span v-if="hiddenClassCount(item)" class="breach-chip-more">
               +{{ hiddenClassCount(item) }}
             </span>
@@ -195,6 +371,33 @@ function printReport(): void {
           <div v-if="breachFlags(item).length" class="breach-flags">
             <span v-for="flag in breachFlags(item)" :key="flag">{{ flag }}</span>
           </div>
+
+          <ul class="breach-actions">
+            <li v-for="action in breachActions(item)" :key="action">{{ action }}</li>
+          </ul>
+
+          <p v-if="hasPasswordClass(item)" class="muted small breach-password-note">
+            Сам пароль не показується. Якщо він був у витоку — змініть його та не повторюйте
+            на інших сайтах.
+          </p>
+
+          <details
+            v-if="item.description || item.attribution || safeHttpUrl(item.disclosure_url)"
+            class="breach-details"
+          >
+            <summary>Деталі витоку</summary>
+            <p v-if="item.description" class="muted small">{{ item.description }}</p>
+            <p v-if="item.attribution" class="muted small">Джерело: {{ item.attribution }}</p>
+            <p v-if="safeHttpUrl(item.disclosure_url)">
+              <a
+                :href="safeHttpUrl(item.disclosure_url) ?? undefined"
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >
+                Офіційне розкриття ↗
+              </a>
+            </p>
+          </details>
         </li>
       </ul>
 
@@ -237,3 +440,72 @@ function printReport(): void {
     </footer>
   </article>
 </template>
+
+<style scoped>
+.breach-domain {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--signal);
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  text-decoration: none;
+}
+
+.breach-domain:hover {
+  text-decoration: underline;
+}
+
+.breach-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.breach-data-label {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.breach-actions {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.breach-actions li {
+  margin-bottom: 2px;
+}
+
+.breach-password-note {
+  margin-top: 6px;
+}
+
+.breach-details {
+  margin-top: 6px;
+}
+
+.breach-details summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+
+.breach-details p {
+  margin: 5px 0 0;
+}
+
+.breach-details a {
+  color: var(--signal);
+  font-size: 0.82rem;
+}
+
+.class-summary {
+  margin-top: 8px;
+}
+</style>

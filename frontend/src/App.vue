@@ -62,6 +62,7 @@ onUnmounted(() => {
           <RouterLink to="/chat">Чат</RouterLink>
           <RouterLink to="/audit">Аудит сайту</RouterLink>
           <RouterLink to="/scan">Сканер</RouterLink>
+          <RouterLink to="/engagement">Оцінка сайту</RouterLink>
           <RouterLink to="/tips">Поради</RouterLink>
           <RouterLink to="/history">Історія</RouterLink>
           <span class="user-email">{{ auth.state.user?.email }}</span>

@@ -3,6 +3,11 @@ mcp.env
 !.env.example
 !mcp.env.example
 
+# Real rules of engagement and signed copies stay local.
+data/engagement/roe.json
+data/engagement/roe.signed.json
+data/engagement/*.jsonl
+
 __pycache__/
 *.py[cod]
 .venv/

@@ -29,6 +29,14 @@ class BreachItem(BaseModel):
     is_verified: bool | None = None
     is_sensitive: bool | None = None
     is_spam_list: bool | None = None
+    description: str | None = None
+    disclosure_url: str | None = None
+    attribution: str | None = None
+    is_malware: bool | None = None
+    is_fabricated: bool | None = None
+    is_retired: bool | None = None
+    is_subscription_free: bool | None = None
+    industry: str | None = None
 
 
 class UsernameAccount(BaseModel):
@@ -58,6 +66,8 @@ class Report(BaseModel):
     accounts: list[UsernameAccount] = Field(default_factory=list)
     account_count: int | None = None
     account_source: str | None = None
+    account_checked: int | None = None
+    account_answered: int | None = None
     username_unresolved: list[UsernameUnresolved] = Field(default_factory=list)
 
 

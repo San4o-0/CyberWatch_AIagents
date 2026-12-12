@@ -14,8 +14,84 @@ const sortMode = ref<SortMode>('rank')
 const page = ref(1)
 const pageSize = ref(12)
 
-const accounts = computed(() => props.report.accounts ?? [])
-const unresolved = computed(() => props.report.username_unresolved ?? [])
+const RU_TLDS = ['.ru', '.su', '.xn--p1ai']
+const RU_DOMAINS = [
+  'vk.com',
+  'vk.company',
+  'vkontakte.ru',
+  'ok.ru',
+  'mail.ru',
+  'yandex.ru',
+  'yandex.com',
+  'yandex.net',
+  'ya.ru',
+  'livejournal.com',
+  'habr.com',
+  'avito.com',
+  'ozon.com',
+  'wildberries.com',
+  'sberbank.com',
+  'sber.com',
+  '2gis.com',
+  'userapi.com',
+]
+const RU_SITES = new Set([
+  'vk',
+  'vkontakte',
+  'вконтакте',
+  'ok',
+  'одноклассники',
+  'mail.ru',
+  'mailru',
+  'yandex',
+  'яндекс',
+  'dzen',
+  'дзен',
+  'rutube',
+  'livejournal',
+  'habr',
+  'avito',
+  'ozon',
+  'wildberries',
+  'sber',
+  'sberbank',
+  'tinkoff',
+  'tbank',
+  'alfa',
+  'alfabank',
+  'gosuslugi',
+  'госуслуги',
+  'ria',
+  'lenta',
+  'rbc',
+  'kommersant',
+  'kinopoisk',
+  '2gis',
+  'rambler',
+  'sferum',
+  'yoomoney',
+  'vtb',
+])
+
+function isRussianSite(account: UsernameAccount): boolean {
+  let host = ''
+  if (account.url) {
+    try {
+      host = new URL(account.url).hostname.toLowerCase().replace(/\.$/, '')
+    } catch {
+      host = ''
+    }
+  }
+  const site = account.site.trim().toLowerCase()
+  if (site && RU_SITES.has(site)) return true
+  if (!host) return false
+  if (RU_TLDS.some((tld) => host.endsWith(tld))) return true
+  return RU_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
+}
+
+const accounts = computed(() =>
+  (props.report.accounts ?? []).filter((account) => !isRussianSite(account)),
+)
 const recommendations = computed(() => props.report.recommendations.slice(0, 3))
 const failedSources = computed(() => props.report.sources_failed ?? [])
 
@@ -68,18 +144,6 @@ function formatCount(value: number | null | undefined): string {
   return value.toLocaleString('uk-UA')
 }
 
-function unresolvedLabel(status: string | null): string {
-  const value = (status ?? '').toLowerCase()
-  if (!value) return 'немає відповіді'
-  if (value.includes('login')) return 'потрібен вхід у мережу'
-  if (value.includes('rate')) return 'тимчасове обмеження запитів'
-  if (value.includes('captcha')) return 'CAPTCHA'
-  if (value.includes('notfound') || value.includes('not found')) return 'не знайдено'
-  if (value.includes('unknown')) return 'не вдалося визначити'
-  if (value.includes('illegal')) return 'некоректний нікнейм'
-  return status ?? 'невідомо'
-}
-
 function safeUrl(value: string | null): string | null {
   if (!value) return null
   try {
@@ -108,9 +172,15 @@ function printReport(): void {
     <p class="report-summary">{{ props.report.summary }}</p>
 
     <div class="report-metric">
-      <strong>{{ formatCount(props.report.account_count ?? accounts.length) }}</strong>
+      <strong>{{ formatCount(accounts.length) }}</strong>
       <span>{{ accounts.length ? 'публічних акаунтів' : 'акаунтів не знайдено' }}</span>
     </div>
+    <p v-if="props.report.account_checked" class="muted small">
+      Перевірено {{ formatCount(props.report.account_checked) }} сайтів
+      <template v-if="props.report.account_answered">
+        · відповіли {{ formatCount(props.report.account_answered) }}
+      </template>
+    </p>
 
     <div v-if="props.report.sources.length || failedSources.length" class="report-sources">
       <span v-for="source in props.report.sources" :key="`ok-${source}`" class="source-tag">
@@ -176,20 +246,6 @@ function printReport(): void {
         :page-sizes="[12, 24, 48]"
         item-label="профілів"
       />
-    </section>
-
-    <section v-if="unresolved.length" class="report-section">
-      <h3>Не вдалося перевірити</h3>
-      <p class="muted small">
-        Ці мережі не дали однозначної відповіді. Це не означає, що акаунта там немає —
-        найчастіше вони просто блокують автоматичні запити.
-      </p>
-      <ul class="unresolved-list">
-        <li v-for="item in unresolved" :key="item.site">
-          <strong>{{ item.site }}</strong>
-          <span>{{ unresolvedLabel(item.status) }}</span>
-        </li>
-      </ul>
     </section>
 
     <p v-if="!accounts.length" class="report-empty">

@@ -83,7 +83,7 @@
     "zap": "docker compose --profile lab up -d juice-shop zap",
     "email_breach_endpoint": "/breach/email",
     "username_endpoint": "/username/check",
-    "required_role": "lab_operator",
+    "required_role": "any_authenticated_user (lab_operator only when LAB_REQUIRE_OPERATOR_ROLE=true)",
     "confirmation_required": true,
     "duplicate_protection": "409 while a scan of the same target by the same user is running",
     "scan_pipeline": "spider + AJAX spider + focused active scan (policy cyberwatch-focused), grouped findings, AI explanation",
@@ -94,6 +94,6 @@
     "note": "Team of two, approved by the instructor."
   },
   "demo_account": "demo@cyberwatch.com (role user)",
-  "operator_account": "operator@cyberwatch.com (role lab_operator)",
+  "operator_account": "operator@cyberwatch.com (role lab_operator; optional when LAB_REQUIRE_OPERATOR_ROLE=false)",
   "rollback": "git checkout v1.1.0 && docker compose up --build -d; restore DB dump if migrations are incompatible"
 }

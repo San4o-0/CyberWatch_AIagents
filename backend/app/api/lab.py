@@ -75,9 +75,11 @@ async def lab_status() -> dict[str, Any]:
         "zap_version": zap_version,
         "targets": default_targets() if settings.lab_mode else [],
         "allowlist_enforced": False,
+        "requires_operator_role": settings.lab_require_operator_role,
         "note": (
-            "Allowlist вимкнено: ZAP може сканувати будь-який http/https URL. "
-            "Запускайте активні скани лише для систем, на які маєте дозвіл."
+            "Allowlist вимкнено: ZAP може сканувати будь-який http/https URL, зокрема "
+            "зовнішні сайти. Домен без схеми отримує https:// автоматично. Запускайте "
+            "активні скани лише для систем, на які маєте дозвіл."
         ),
     }
 
@@ -90,7 +92,7 @@ async def run_lab_scan(
 ) -> LabResponse:
     if not settings.lab_mode:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab-режим вимкнений")
-    if user.role != UserRole.LAB_OPERATOR:
+    if settings.lab_require_operator_role and user.role != UserRole.LAB_OPERATOR:
         _deny(user.id, "role", payload.target)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

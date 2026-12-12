@@ -41,8 +41,9 @@
   3D-полем частинок (Three.js), а також чат, аудит, сканер, поради, історія та вхід
   на `/chat`, `/audit`, `/scan`, `/tips`, `/history`, `/login`;
 - офлайн-evals у CI, JSON-логи, `/health`, `/metrics`;
-- ролі: активний скан ZAP дозволено лише ролі `lab_operator`, з явним підтвердженням
-  дозволу власника системи й захистом від повторного запуску;
+- ролі: активний скан ZAP за замовчуванням дозволено будь-якому авторизованому
+  користувачу (можна обмежити роллю `lab_operator` через `LAB_REQUIRE_OPERATOR_ROLE=true`),
+  з явним підтвердженням дозволу власника системи й захистом від повторного запуску;
 - повторне завантаження того самого файлу повертає наявну перевірку замість другого
   надсилання у VirusTotal/Triage;
 - контрольований знімок даних (`DATA_SNAPSHOT_PATH`): відтворюване демо без мережі,
@@ -182,27 +183,16 @@ OPENAI_MODEL=deepseek-v4.1-flash
 Модель можна замінити на іншу з `https://opencode.ai/inference/go/v1/models`,
 наприклад `glm-5.3-flash` або `kimi-k3`. Без ключа працює детермінований fallback.
 
-## Сканер: вразливості, витоки пошти, файли, нікнейм
+## Сканер: витоки пошти, файли, нікнейм
 
-Сторінка **Сканер** має чотири вкладки:
+Сторінка **Сканер** має три вкладки:
 
-- **Вразливості сайту** — активний SQLi/XSS-скан ZAP. Вимкнений за замовчуванням.
-  Allowlist вимкнено: можна вказати будь-який `http/https` URL, тож запускайте скан
-  лише для систем, на які маєте дозвіл. Запуск дозволено лише ролі `lab_operator` і лише
-  після галочки «Я маю дозвіл власника системи»; повторний запуск тієї самої адреси, поки
-  перший скан триває, отримує `409`.
-  Конвеєр:
-  - spider і **AJAX spider** (headless Firefox), щоб знайти API односторінкових застосунків;
-  - активний скан лише правилами справжніх вразливостей: SQLi, XSS, traversal, command,
-    code і template injection, XXE, CRLF, open redirect, Log4Shell; статика виключена;
-  - однакові сповіщення **групуються** в одну проблему з кількістю й прикладами URL;
-  - **пояснення ШІ** (або шаблон): що виправити першим.
-
-  На Juice Shop скан триває ~2.5 хв і знаходить SQL Injection (High) у `/rest/products/search`.
-  Бюджет — `LAB_SCAN_TIMEOUT_S=240`. Рішення — [ADR-0013](docs/adr/0013-conversation-and-focused-zap.md).
 - **Витоки пошти** — перевірка через HIBP або безкоштовний XposedOrNot. Показує
-  сервіси, дати, типи даних і рекомендації; повна адреса маскується. Також перевіряє
-  домен адреси: одноразова пошта, підробка поштового сервісу, неіснуючий домен, немає MX.
+  сервіси, дати, типи даних, кількість постраждалих, галузь, опис інциденту, прапорці
+  (верифікований, malware, вигаданий, закритий), посилання на офіційне розкриття та
+  конкретні дії для кожного витоку. Повна адреса маскується; самі паролі не показуються —
+  лише факт їхнього витоку. Також перевіряє домен адреси: одноразова пошта, підробка
+  поштового сервісу, неіснуючий домен, немає MX.
 - **Файли** — спершу файл не залишає комп'ютер: браузер рахує SHA-256, VirusTotal шукає
   звіт за хешем, а код ловить подвійні розширення, замасковані програми, скрипти й макроси.
   **Глибока перевірка** (до 150 МБ): ізольований контейнер без інтернету розпаковує архіви й
@@ -211,28 +201,73 @@ OPENAI_MODEL=deepseek-v4.1-flash
 - **Нікнейм** — пошук публічних акаунтів через Maigret; окремий ліміт і попередження
   про приватність.
 
-```powershell
-cd CyberWatch_AIagents
-# у .env:
-# LAB_MODE=true
-# ZAP_API_URL=http://zap:8080
-# ZAP_API_KEY=cyberwatch-lab
-# LAB_TARGETS=http://juice-shop:3000  # лише типова ціль для UI
+Активне сканування вразливостей сайту перенесено на сторінку **«Оцінка сайту»**
+(`/engagement`): там є швидка оцінка й повне ZAP-сканування.
 
-docker compose --profile lab up -d juice-shop zap
-docker compose up -d --force-recreate backend
+## Оцінка (RoE)
+
+Окрема сторінка `/engagement` об'єднує scope-bound posture-огляд і повне
+ZAP-сканування. Код перевіряє Rules of Engagement (точні хости, `*.wildcard`, порти,
+схеми, path-prefix, exclude), вікно дії, підпис для `mode=live`, фази
+`recon`/`posture` і бюджет запитів. Агент робить лише `GET` до базової сторінки,
+`robots.txt` і `/.well-known/security.txt`; кожен крок пише в hash-chained
+audit-ledger, а `verify()` виявляє редагування чи видалення записів.
+
+На сторінці RoE генерується з URL автоматично, а поруч є чат з агентом: він
+пояснює знахідки останнього звіту, підказує порядок виправлень і відповідає на
+загальні питання безпеки. Без моделі відповідь формує детермінований шаблон.
+
+Є два режими: **швидка оцінка** (3 read-only запити) і **повне сканування** —
+ZAP spider + active scan (SQLi, XSS, traversal, injection). Повний режим потребує
+`LAB_MODE=true` і запущеного ZAP, надсилає тестові payload-и та запускається лише
+після підтвердження дозволу власника:
+
+```powershell
+docker compose --profile lab up -d zap
 ```
+
+Повний режим виконує:
+- spider і **AJAX spider** (headless Firefox), щоб знайти API односторінкових застосунків;
+- активний скан лише правилами справжніх вразливостей: SQLi, XSS, traversal, command,
+  code і template injection, XXE, CRLF, open redirect, Log4Shell; статика виключена;
+- однакові сповіщення **групуються** в одну проблему з кількістю й прикладами URL;
+- **пояснення ШІ** (або шаблон): що виправити першим.
+
+На Juice Shop скан триває ~2.5 хв і знаходить SQL Injection (High) у
+`/rest/products/search`. Бюджет — `LAB_SCAN_TIMEOUT_S=240`, ліміт — 5 сканів/год,
+повторний запуск тієї самої адреси під час скану отримує `409`.
+
+```env
+ENGAGEMENT_ENABLED=true
+ENGAGEMENT_REQUIRE_OPERATOR_ROLE=false
+ENGAGEMENT_RATE_LIMIT_PER_HOUR=5
+ENGAGEMENT_MAX_REQUESTS=20
+# для mode=live:
+CYBERWATCH_ROE_SECRET=
+```
+
+Окремий контейнер без БД і ключів:
+
+```powershell
+Copy-Item data/engagement/roe.example.json data/engagement/roe.json
+docker compose -f docker-compose.engagement.yml build
+docker compose -f docker-compose.engagement.yml run --rm engagement-agent `
+  run --roe /roe/roe.json --url https://example.com --ledger /ledger/run.jsonl
+```
+
+Деталі, API, CLI та обмеження — [docs/ENGAGEMENT.md](docs/ENGAGEMENT.md).
 
 ## Ролі й дозволи
 
 | Роль | Хто | Що може |
 |---|---|---|
-| `user` | кожен новий акаунт, `demo@cyberwatch.com` | усі пасивні перевірки, свою історію, файли, згоду на зовнішні сканування |
-| `lab_operator` | `operator@cyberwatch.com` або призначений вручну | додатково — активний скан ZAP (атакувальні запити) |
+| `user` | кожен новий акаунт, `demo@cyberwatch.com` | усі пасивні перевірки, свою історію, файли, згоду на зовнішні сканування, активний скан ZAP після підтвердження |
+| `lab_operator` | `operator@cyberwatch.com` або призначений вручну | те саме; якщо `LAB_REQUIRE_OPERATOR_ROLE=true`, активний скан ZAP дозволено лише цій ролі |
 
-Рішення про дозвіл ухвалює код (`backend/app/api/lab.py`), а не модель. Відмова повертає
-`403` зі зрозумілим текстом, нічого не записує в `lab_scans` і лишає в лозі масковий слід
-`permission_denied` без пошти й адреси цілі (лише короткі хеші).
+Рішення про дозвіл ухвалює код (`backend/app/api/lab.py`), а не модель. Якщо
+`LAB_REQUIRE_OPERATOR_ROLE=true`, відмова повертає `403` зі зрозумілим текстом, нічого не
+записує в `lab_scans` і лишає в лозі масковий слід `permission_denied` без пошти й адреси
+цілі (лише короткі хеші).
 
 ```bash
 cd CyberWatch_AIagents
@@ -249,11 +284,12 @@ ZAP перевіряється наживо через `/lab/status`; якщо �
 ## Перевірка нікнейма
 
 Сторінка **Сканер → Нікнейм** і чат (`Перевір нікнейм soxoj`) запускають Maigret:
-він перевіряє популярні сайти (типово топ-100 за рангом), а також окремо Instagram,
+він перевіряє популярні сайти (типово топ-300 за рангом), а також окремо Instagram,
 TikTok, Threads, Facebook, X/Twitter, Telegram, YouTube, LinkedIn, GitHub, Reddit,
-Pinterest, Snapchat, Tumblr, Bluesky, VK і Discord. Показує публічні профілі, посилання
-та категорії; мережі, які заблокували автоматичну перевірку, виводяться окремим списком
-«Не вдалося перевірити». Результат зберігається в історії як `username`.
+Pinterest, Snapchat, Tumblr, Bluesky і Discord. Показує лише підтверджені публічні
+профілі з посиланнями й категоріями. Мережі без відповіді та російські сайти
+(`.ru`, `.su`, `.рф`, VK, OK, Mail.ru, Yandex тощо) у список не потрапляють.
+Результат зберігається в історії як `username`.
 
 - Нікнейм не є доказом належності акаунта людині; звіт це прямо зазначає.
 - Перевірка надсилає нікнейм на багато сторонніх сайтів. Використовуйте її для власного
@@ -262,8 +298,8 @@ Pinterest, Snapchat, Tumblr, Bluesky, VK і Discord. Показує публіч
 - Maigret не замінює HIBP: він не перевіряє витоки, а лише наявність профілів.
 
 Налаштування Maigret — у `mcp.env` (див. `mcp.env.example`): `MAIGRET_TOP_SITES`
-(типово 100), `MAIGRET_TIMEOUT_S`, `MAIGRET_MAX_CONNECTIONS`, `MAIGRET_HARD_TIMEOUT_S`
-(типово 20 с), `MAIGRET_MAX_ACCOUNTS` (типово 200) і `MAIGRET_EXCLUDED_TAGS`.
+(типово 300), `MAIGRET_TIMEOUT_S`, `MAIGRET_MAX_CONNECTIONS`, `MAIGRET_HARD_TIMEOUT_S`
+(типово 45 с), `MAIGRET_MAX_ACCOUNTS` (типово 500) і `MAIGRET_EXCLUDED_TAGS`.
 
 ## Поради з кібергігієни
 
@@ -394,8 +430,11 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 | POST | `/chat` | Повідомлення агенту → відповідь, звіт, дії, trace id |
 | POST | `/audit` | Пасивний security posture аудит сайту |
 | GET | `/audits`, `/audits/{id}`, DELETE `/audits/{id}` | Історія аудитів |
-| POST | `/lab/scan` | ZAP active scan (`confirmed: true`, лише роль `lab_operator`; `403`/`428`/`409`) |
+| POST | `/lab/scan` | ZAP active scan (`confirmed: true`; за замовчуванням будь-який авторизований користувач, `LAB_REQUIRE_OPERATOR_ROLE=true` → лише `lab_operator`; `403`/`428`/`409`) |
 | GET | `/lab/status`, `/lab/scans`, `/lab/scans/{id}` | Стан lab-режиму + live-перевірка ZAP, історія сканів |
+| POST | `/engagement/run` | Scope-bound read-only огляд (`roe`, `url`, `confirmed`) |
+| POST | `/engagement/chat` | Чат про знахідки останнього огляду |
+| GET | `/engagement/status`, `/engagement/runs`, `/engagement/runs/{id}` | Стан режиму та історія оглядів |
 | POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
 | POST | `/files/check` | Перевірка файлу за SHA-256 у VirusTotal без завантаження файлу |
 | GET | `/files/options` | Доступність analyzer, VirusTotal і Triage, ліміт розміру |
@@ -477,7 +516,7 @@ Live-прогін 1.2.0 з `gpt-4o-mini-2024-07-18` пройшов усі гей
 | Один сервер MCP з інструментами | 6 власних stdio-серверів (VirusTotal, URLScan, HIBP/XposedOrNot, RDAP/DNS, Maigret, Triage). Ключі живуть лише в процесах MCP, є спільний контракт помилок і ліміт частоти | [backend/mcp_servers](backend/mcp_servers), `tests/mcp_live/test_servers_boot.py` (кожен сервер відкриває рівно інструменти з реєстру) |
 | Обмежений цикл агента | Цикл з лімітами кроків, викликів, часу й вартості. Код сам добирає пропущені перевірки, тож модель не може «забути» джерело. Бюджет часу моделі — 13 с з резервом на пояснення | [loop.py](backend/app/agent/loop.py), `tests/integration/test_agent_budget.py` |
 | Пауза перед записом і підтвердження | Згода з fingerprint і TTL перед кожним зовнішнім скануванням; окрема згода на VirusTotal/Triage для файлу; підтвердження дозволу власника перед активним сканом | `test_agent_model.py`, `test_file_jobs.py`, `test_lab.py` |
-| Роль `staff` для небезпечних кнопок | Роль `lab_operator` для активного скану ZAP, `403` для інших і масковий слід `permission_denied` | [api/lab.py](backend/app/api/lab.py), `test_lab.py::test_regular_user_cannot_start_active_scan` |
+| Опційна роль для активного скану | За замовчуванням скан ZAP може запустити будь-який авторизований користувач; `LAB_REQUIRE_OPERATOR_ROLE=true` повертає обмеження роллю `lab_operator` з `403` і масковим слідом `permission_denied` | [api/lab.py](backend/app/api/lab.py), `test_lab.py::test_regular_user_cannot_start_active_scan_when_operator_role_required` |
 | Захист від повтору після збою | Повторне підтвердження повертає збережений результат; той самий файл не надсилається двічі; другий скан тієї самої адреси — `409` | `test_file_jobs.py::test_same_file_is_not_submitted_twice`, `test_lab.py::test_same_scan_cannot_run_twice` |
 | Записані відповіді для контрольованих показів | Контрольований знімок `data/snapshot` з датою: вік домену рахується від дати знімка, кеш вимкнено, відсутній запис дає `unknown`. Зміна одного факту змінює вердикт без перезапуску | [data/README.md](data/README.md), `tests/integration/test_snapshot.py` |
 | Набір випуску й рішення `allow` / `block` / `incomplete` | Офлайн- і live-гейти; провал latency на 1.1.0 → бюджет моделі й гейт частки пояснень, зафіксований до прогону → `release-ready` на 1.2.0 | [docs/EVAL-REPORT.md](docs/EVAL-REPORT.md), `results/*.json` |

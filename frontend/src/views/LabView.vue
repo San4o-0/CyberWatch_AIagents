@@ -1,34 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { api, errorMessage } from '../api/client'
-import { auth } from '../auth'
-import type { LabReport, Report, RunStatus } from '../api/types'
+import type { Report, RunStatus } from '../api/types'
 import BreachCard from '../components/BreachCard.vue'
 import FileDeepCheck from '../components/FileDeepCheck.vue'
-import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import UsernameCard from '../components/UsernameCard.vue'
 import { fingerprintFile } from '../fileFingerprint'
 
-type Tab = 'vuln' | 'email' | 'file' | 'username'
+type Tab = 'email' | 'file' | 'username'
 
-const activeTab = ref<Tab>('vuln')
-
-const enabled = ref(false)
-const zapAvailable = ref(false)
-const zapVersion = ref<string | null>(null)
-const zapChecking = ref(false)
-const targets = ref<string[]>([])
-const target = ref('http://juice-shop:3000')
-const loading = ref(false)
-const error = ref('')
-const report = ref<LabReport | null>(null)
-const warnings = ref<string[]>([])
-const status = ref<RunStatus | ''>('')
-const lastScanAt = ref('')
-const scanConfirmed = ref(false)
-const userRole = computed(() => auth.state.user?.role)
+const activeTab = ref<Tab>('email')
 
 const email = ref('')
 const emailLoading = ref(false)
@@ -56,14 +40,6 @@ const fileReport = ref<Report | null>(null)
 const fileSha = ref('')
 const dragOver = ref(false)
 
-const statusText = computed(() => {
-  if (loading.value) return 'ZAP виконує spider та active scan. Це може зайняти до 90 секунд.'
-  if (status.value === 'partial') return 'Скан завершився частково: частина перевірок не встигла.'
-  if (status.value === 'completed') return 'Скан завершено. Результат збережено в історії.'
-  if (status.value === 'failed') return 'Скан не завершився. Перевірте, чи ZAP запущений.'
-  return ''
-})
-
 const emailStatusText = computed(() => {
   if (emailLoading.value) return 'Перевіряю пошту у базі відомих витоків…'
   if (emailStatus.value === 'partial') return 'Частина джерел недоступна; результат може бути неповним.'
@@ -72,51 +48,11 @@ const emailStatusText = computed(() => {
 })
 
 const usernameStatusText = computed(() => {
-  if (usernameLoading.value) return 'Maigret перевіряє публічні сайти. Це може зайняти до 20 секунд.'
+  if (usernameLoading.value) return 'Maigret перевіряє публічні сайти. Це може зайняти до 45 секунд.'
   if (usernameStatus.value === 'partial') return 'Частина сайтів не відповіла; результат може бути неповним.'
   if (usernameStatus.value === 'completed') return 'Перевірку завершено. Результат збережено в історії.'
   return ''
 })
-
-async function loadStatus(): Promise<void> {
-  zapChecking.value = true
-  error.value = ''
-  try {
-    const response = await api.labStatus()
-    enabled.value = response.enabled
-    zapAvailable.value = response.zap_available
-    zapVersion.value = response.zap_version
-    targets.value = response.targets
-    if (response.targets[0] && !target.value) target.value = response.targets[0]
-  } catch (caught) {
-    error.value = errorMessage(caught)
-    zapAvailable.value = false
-    zapVersion.value = null
-  } finally {
-    zapChecking.value = false
-  }
-}
-
-async function runScan(): Promise<void> {
-  if (!zapAvailable.value || !target.value.trim() || !scanConfirmed.value || loading.value) return
-  loading.value = true
-  error.value = ''
-  warnings.value = []
-  status.value = ''
-  report.value = null
-  lastScanAt.value = ''
-  try {
-    const response = await api.labScan(target.value.trim(), scanConfirmed.value)
-    if (response.report) report.value = response.report
-    warnings.value = response.warnings
-    status.value = response.status
-    lastScanAt.value = new Date().toISOString()
-  } catch (caught) {
-    error.value = errorMessage(caught)
-  } finally {
-    loading.value = false
-  }
-}
 
 async function runUsernameCheck(): Promise<void> {
   const value = username.value.trim().replace(/^@/, '')
@@ -219,33 +155,24 @@ function formatDate(value: string): string {
   })
 }
 
-onMounted(loadStatus)
 </script>
 
 <template>
   <section>
     <header class="page-head">
       <div>
-        <p class="eyebrow">Вразливості, витоки пошти, файли та нікнейми</p>
+        <p class="eyebrow">Витоки пошти, файли та нікнейми</p>
         <h1>Сканер</h1>
         <p class="muted">
-          Одна сторінка для активного ZAP-скану сайту, перевірки пошти у відомих витоках,
-          перевірки файлів і пошуку публічних акаунтів за нікнеймом. Результати
-          зберігаються в історії.
+          Перевірка пошти у відомих витоках, файлів і публічних акаунтів за нікнеймом.
+          Активне сканування вразливостей сайту перенесено на сторінку
+          <RouterLink to="/engagement">«Оцінка сайту»</RouterLink>.
         </p>
       </div>
       <span class="soft-badge">Перевірка безпеки</span>
     </header>
 
     <div class="history-tabs">
-      <button
-        class="history-tab"
-        :class="{ active: activeTab === 'vuln' }"
-        type="button"
-        @click="activeTab = 'vuln'"
-      >
-        Вразливості сайту
-      </button>
       <button
         class="history-tab"
         :class="{ active: activeTab === 'email' }"
@@ -272,134 +199,7 @@ onMounted(loadStatus)
       </button>
     </div>
 
-    <template v-if="activeTab === 'vuln'">
-      <div class="lab-warning">
-        Активні перевірки (SQL injection, XSS тощо) виконує ZAP. Сканування чужих
-        сайтів без письмового дозволу може бути незаконним. Відповідальність за вибір
-        цілі лежить на користувачі.
-      </div>
-
-      <div v-if="!enabled" class="empty-state">
-        <h2>Lab-режим вимкнений</h2>
-        <p class="muted">
-          Увімкніть у `.env`:
-          <code>LAB_MODE=true</code>, <code>ZAP_API_URL=http://zap:8080</code>,
-          <code>ZAP_API_KEY=cyberwatch-lab</code>. Потім запустіть:
-          <code>docker compose --profile lab up -d juice-shop zap</code>.
-        </p>
-      </div>
-
-      <template v-else>
-        <div class="lab-status-card">
-          <div class="lab-status-main">
-            <span
-              class="status-dot"
-              :class="zapAvailable ? 'status-dot-ok' : 'status-dot-bad'"
-              aria-hidden="true"
-            ></span>
-            <div>
-              <strong>{{ zapAvailable ? 'ZAP активний' : 'ZAP недоступний' }}</strong>
-              <p v-if="zapAvailable" class="muted small">
-                Версія {{ zapVersion || 'невідома' }} · Allowlist вимкнено — можна вказати
-                будь-який http/https URL.
-              </p>
-              <p v-else class="muted small">
-                {{
-                  zapChecking
-                    ? 'Перевіряю з’єднання з ZAP…'
-                    : 'ZAP не відповідає. Запустіть контейнер zap і оновіть стан.'
-                }}
-              </p>
-            </div>
-          </div>
-          <div class="lab-status-side">
-            <button
-              class="secondary-button"
-              type="button"
-              :disabled="zapChecking || loading"
-              @click="loadStatus"
-            >
-              {{ zapChecking ? 'Перевіряю…' : 'Оновити стан ZAP' }}
-            </button>
-            <div v-if="targets.length" class="lab-targets">
-              <span class="muted small">Типові цілі (не обмеження):</span>
-              <code v-for="item in targets" :key="item">{{ item }}</code>
-            </div>
-          </div>
-        </div>
-
-        <form class="audit-form lab-form" @submit.prevent="runScan">
-          <label class="sr-only" for="lab-target">Lab target</label>
-          <input
-            id="lab-target"
-            v-model="target"
-            type="text"
-            :disabled="loading || !zapAvailable"
-            placeholder="http://juice-shop:3000"
-          />
-          <button
-            class="primary-button"
-            type="submit"
-            :disabled="loading || !zapAvailable || !target.trim() || !scanConfirmed"
-          >
-            {{
-              loading
-                ? 'ZAP сканує…'
-                : zapAvailable
-                  ? 'Запустити скан вразливостей'
-                  : 'ZAP недоступний'
-            }}
-          </button>
-        </form>
-
-        <label class="check-option">
-          <input v-model="scanConfirmed" type="checkbox" :disabled="loading" />
-          <span>
-            <strong>Я маю дозвіл власника системи на активне сканування.</strong> ZAP надсилатиме
-            атакувальні запити (SQLi, XSS тощо). Сканувати чужі сайти без дозволу незаконно.
-          </span>
-        </label>
-        <p v-if="userRole && userRole !== 'lab_operator'" class="muted small">
-          Ваш акаунт має роль «користувач». Активний скан дозволено лише ролі «оператор
-          лабораторії» — сервер відхилить запит і нічого не збереже.
-        </p>
-
-        <div v-if="lastScanAt" class="lab-last-scan">
-          <span class="muted small">Скан виконано: {{ formatDate(lastScanAt) }}</span>
-          <span class="source-tag">збережено в історії</span>
-        </div>
-
-        <p
-          v-if="statusText"
-          class="status-banner"
-          :class="status === 'completed' ? 'status-ok' : 'status-warn'"
-        >
-          {{ statusText }}
-        </p>
-
-        <div v-if="warnings.length" class="warning-box">
-          <strong>Попередження скану</strong>
-          <ul class="warning-list">
-            <li v-for="(warning, index) in warnings" :key="index">{{ warning }}</li>
-          </ul>
-        </div>
-
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-        <p v-if="loading" class="muted">
-          ZAP виконує spider та active scan. Не закривайте сторінку.
-        </p>
-
-        <LabReportCard v-if="report" :report="report" :target="target" />
-
-        <div v-else-if="!loading" class="empty-state compact-empty">
-          <h2>Ще немає результатів</h2>
-          <p class="muted">Запустіть перший скан — результат з’явиться тут і в історії.</p>
-        </div>
-      </template>
-    </template>
-
-    <template v-else-if="activeTab === 'email'">
+    <template v-if="activeTab === 'email'">
       <div class="lab-warning">
         Перевірка йде через HIBP або безкоштовний XposedOrNot. Повна адреса не
         зберігається: у звіті й історії показується маска. Увімкніть перевірку лише
@@ -520,8 +320,9 @@ onMounted(loadStatus)
     <template v-else>
       <div class="lab-warning">
         Maigret надсилає нікнейм на багато публічних сайтів. Використовуйте перевірку
-        лише для власного нікнейма або з дозволу людини. Знайдений профіль не доводить,
-        що він належить конкретній особі.
+        лише для власного нікнейма або з дозволу людини. Показуємо тільки підтверджені
+        профілі; російські сайти й мережі без відповіді приховані. Знайдений профіль не
+        доводить, що він належить конкретній особі.
       </div>
 
       <form class="audit-form lab-form" @submit.prevent="runUsernameCheck">

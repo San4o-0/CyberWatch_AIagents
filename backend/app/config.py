@@ -56,10 +56,22 @@ class Settings(BaseSettings):
     lab_mode: bool = False
     # Only prefills the UI; the lab target allowlist is disabled.
     lab_targets: str = "http://juice-shop:3000"
+    # Optional safeguard: when true, only the lab_operator role may start an active scan.
+    # Off by default so any signed-in user can scan (confirmation and the hourly quota
+    # still apply).
+    lab_require_operator_role: bool = False
     lab_rate_limit_per_hour: int = 5
     zap_api_url: str = "http://zap:8080"
     zap_api_key: str = "cyberwatch-lab"
     lab_scan_timeout_s: int = 240
+
+    # Scope-bound read-only assessment. Off by default: the page explains how to enable it.
+    engagement_enabled: bool = False
+    engagement_require_operator_role: bool = False
+    engagement_rate_limit_per_hour: int = 5
+    engagement_max_requests: int = 20
+    # Empty means a per-run file under the system temp directory.
+    engagement_ledger_dir: str = ""
 
     agent_max_tool_calls: int = 8
     agent_max_model_steps: int = 4

@@ -1,0 +1,22 @@
+{
+  "engagement_id": "CW-2026-001",
+  "operator": "Your Name <you@example.com>",
+  "authorized_by": "Who signed the permission",
+  "issued_at": "2026-12-12T00:00:00+00:00",
+  "expires_at": "2026-12-31T00:00:00+00:00",
+  "mode": "lab",
+  "targets": [
+    "example.com"
+  ],
+  "exclude": [],
+  "phases": [
+    "recon",
+    "posture"
+  ],
+  "read_only": true,
+  "limits": {
+    "max_requests": 20,
+    "requests_per_second": 1,
+    "evidence_rows": 3
+  }
+}

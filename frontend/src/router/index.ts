@@ -30,6 +30,12 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/engagement',
+      name: 'engagement',
+      component: () => import('../views/EngagementView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/tips',
       name: 'tips',
       component: () => import('../views/TipsView.vue'),

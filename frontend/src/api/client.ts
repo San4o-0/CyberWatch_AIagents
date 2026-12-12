@@ -6,11 +6,19 @@ import type {
   CheckDetail,
   CheckSummary,
   EmailBreachResponse,
+  EngagementChatResponse,
+  EngagementChatTurn,
+  EngagementDetail,
+  EngagementReport,
+  EngagementResponse,
+  EngagementStatus,
+  EngagementSummary,
   FileCheckResponse,
   FileJob,
   FileOptions,
   Health,
   LabDetail,
+  LabReport,
   LabResponse,
   LabStatus,
   LabSummary,
@@ -150,6 +158,25 @@ export const api = {
   listLabScans: () => request<LabSummary[]>('/lab/scans'),
   getLabScan: (id: string) => request<LabDetail>(`/lab/scans/${id}`),
   deleteLabScan: (id: string) => request<void>(`/lab/scans/${id}`, { method: 'DELETE' }),
+  engagementStatus: () => request<EngagementStatus>('/engagement/status'),
+  runEngagement: (roe: Record<string, unknown>, url: string, confirmed: boolean) =>
+    request<EngagementResponse>('/engagement/run', {
+      method: 'POST',
+      body: JSON.stringify({ roe, url, confirmed }),
+    }),
+  engagementChat: (
+    message: string,
+    report: EngagementReport | LabReport | null,
+    history: EngagementChatTurn[],
+  ) =>
+    request<EngagementChatResponse>('/engagement/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, report, history }),
+    }),
+  listEngagementRuns: () => request<EngagementSummary[]>('/engagement/runs'),
+  getEngagementRun: (id: string) => request<EngagementDetail>(`/engagement/runs/${id}`),
+  deleteEngagementRun: (id: string) =>
+    request<void>(`/engagement/runs/${id}`, { method: 'DELETE' }),
 }
 
 export function errorMessage(error: unknown): string {

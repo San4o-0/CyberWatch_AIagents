@@ -42,6 +42,7 @@ from app.mcp_client.client import McpHub, ToolResult
 from app.services.cache import cache_key, get_cached, put_cached
 from mcp_servers.common.errors import ToolError
 from mcp_servers.common.validation import normalize_username
+from mcp_servers.username.filtering import filter_username_payload
 
 MESSAGE_BUDGET_WARNING = (
     "Ліміт перевірок на запит вичерпано: частину посилань перевірено не повністю"
@@ -473,7 +474,7 @@ async def collect_username(username: str, caller: ToolCaller) -> Collected:
         {"username": normalized},
         cache_target=collected.target_hash,
     )
-    data = result.data or {}
+    data = filter_username_payload(result.data or {})
     if result.ok and data.get("inconclusive") is True:
         collected.sources_failed.append("Maigret")
         collected.warnings.append(

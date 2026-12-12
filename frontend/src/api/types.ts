@@ -29,6 +29,14 @@ export interface BreachItem {
   is_verified: boolean | null
   is_sensitive: boolean | null
   is_spam_list: boolean | null
+  description: string | null
+  disclosure_url: string | null
+  attribution: string | null
+  is_malware: boolean | null
+  is_fabricated: boolean | null
+  is_retired: boolean | null
+  is_subscription_free: boolean | null
+  industry: string | null
 }
 
 export interface UsernameAccount {
@@ -58,6 +66,8 @@ export interface Report {
   accounts?: UsernameAccount[]
   account_count?: number | null
   account_source?: string | null
+  account_checked?: number | null
+  account_answered?: number | null
   username_unresolved?: UsernameUnresolved[]
 }
 
@@ -181,6 +191,7 @@ export interface LabStatus {
   zap_version: string | null
   targets: string[]
   allowlist_enforced: boolean
+  requires_operator_role: boolean
   note: string
 }
 
@@ -231,6 +242,84 @@ export interface LabSummary {
 
 export interface LabDetail extends LabSummary {
   report: LabReport
+}
+
+export type EngagementSeverity = 'high' | 'medium' | 'low' | 'info'
+
+export interface EngagementFinding {
+  id: string
+  check_id: string
+  severity: EngagementSeverity
+  title: string
+  fix: string
+  details: string
+}
+
+export interface EngagementProbe {
+  path: string
+  status: number | null
+  note: string | null
+}
+
+export interface EngagementReport {
+  engagement_id: string
+  mode: string
+  target: string
+  final_url: string
+  base_status: number
+  requests_used: number
+  requests_limit: number
+  risk_level: RiskLevel
+  findings: EngagementFinding[]
+  probes: EngagementProbe[]
+  ledger_records: number
+  ledger_head: string
+  limitations: string
+}
+
+export interface EngagementResponse {
+  run_id: string | null
+  status: RunStatus
+  target_display: string
+  report: EngagementReport | null
+  warnings: string[]
+  trace_id: string
+}
+
+export interface EngagementStatus {
+  enabled: boolean
+  requires_operator_role: boolean
+  allowlist_enforced: boolean
+  signature_required_for_live: boolean
+  max_requests_ceiling: number
+  rate_limit_per_hour: number
+  note: string
+}
+
+export interface EngagementSummary {
+  id: string
+  engagement_id: string
+  target_display: string
+  mode: string
+  risk_level: RiskLevel
+  status: RunStatus
+  ledger_head: string
+  created_at: string
+}
+
+export interface EngagementDetail extends EngagementSummary {
+  report: EngagementReport
+}
+
+export interface EngagementChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface EngagementChatResponse {
+  reply: string
+  source: 'model' | 'template'
+  trace_id: string
 }
 
 export type UserRole = 'user' | 'lab_operator'

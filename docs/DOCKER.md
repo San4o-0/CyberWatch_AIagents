@@ -41,6 +41,7 @@ cd CyberWatch_AIagents
 docker compose config --quiet
 docker compose -f docker-compose.yml -f docker-compose.lite.yml config --quiet
 docker compose --profile lab config --quiet
+docker compose -f docker-compose.engagement.yml config --quiet
 ```
 
 Обидві команди мають завершитися без помилок.
@@ -77,6 +78,27 @@ Docker-мережі.
 cd CyberWatch_AIagents
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
+
+## Окремий агент оцінки (RoE)
+
+`docker-compose.engagement.yml` запускає scope-bound read-only агента без БД,
+OAuth-ключів і ключа моделі. Він має `read_only`, `cap_drop: ALL`,
+`no-new-privileges`, tmpfs для `/tmp` і пише лише в named volume
+`engagement_ledger`. Каталог `data/engagement` змонтований у `/roe` read-only.
+
+```powershell
+Copy-Item data/engagement/roe.example.json data/engagement/roe.json
+# відредагуйте targets, operator, authorized_by, дати
+docker compose -f docker-compose.engagement.yml build
+docker compose -f docker-compose.engagement.yml run --rm engagement-agent `
+  run --roe /roe/roe.json --url https://example.com --ledger /ledger/run.jsonl
+docker compose -f docker-compose.engagement.yml run --rm engagement-agent `
+  verify-ledger --ledger /ledger/run.jsonl
+```
+
+Для `mode=live` спочатку задайте `CYBERWATCH_ROE_SECRET` у `.env`, підпишіть RoE
+командою `sign --roe /roe/roe.json --out /ledger/roe.signed.json` і передайте
+`--roe /ledger/roe.signed.json`. Деталі — [ENGAGEMENT.md](ENGAGEMENT.md).
 
 ## Ноутбук і мало RAM
 
@@ -191,6 +213,7 @@ cd CyberWatch_AIagents
 # ZAP_API_URL=http://zap:8080
 # ZAP_API_KEY=...
 # LAB_TARGETS=http://juice-shop:3000  # лише типова ціль для UI
+# LAB_REQUIRE_OPERATOR_ROLE=false     # true — активний скан лише для lab_operator
 
 docker compose --profile lab up -d juice-shop zap
 docker compose up -d --force-recreate backend
@@ -200,7 +223,8 @@ docker compose up -d --force-recreate backend
 - ZAP API всередині мережі — `http://zap:8080`.
 - ZAP API на хості `http://127.0.0.1:8090` — лише з `docker-compose.dev.yml`.
 - `LAB_TARGETS` більше не обмежує цілі: це лише підказка для UI.
-- Приймається будь-який `http/https` URL. Скануйте лише системи, на які маєте дозвіл.
+- Приймається будь-який `http/https` URL, зокрема зовнішній сайт; домен без схеми
+  отримує `https://`. Скануйте лише системи, на які маєте дозвіл.
 
 Не відкривайте порти lab-сервісів на `0.0.0.0`.
 

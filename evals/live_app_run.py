@@ -372,23 +372,34 @@ def live_scenarios(run: Runner, api: Api, *, lab: bool) -> None:
 
     @run.scenario(
         "L15",
-        "Активний скан від користувача без ролі",
-        "403 (або 404, якщо lab вимкнений); скан не стартує",
+        "Активний скан від користувача без потрібного підтвердження",
+        "428 (або 403, якщо LAB_REQUIRE_OPERATOR_ROLE=true, або 404 без lab); скан не стартує",
     )
     def _(o: Outcome) -> None:
+        status_code, status_body = api.call("GET", "/lab/status", token=demo)
+        lab = status_body if isinstance(status_body, dict) else {}
+        if status_code == 404 or lab.get("enabled") is False:
+            o.observed = {"http": 404, "detail": "lab вимкнений"}
+            o.passed = True
+            o.note = "lab вимкнений (LAB_MODE=false)"
+            return
+        requires_role = bool(lab.get("requires_operator_role"))
         status, body = api.call(
             "POST",
             "/lab/scan",
             token=demo,
-            body={"target": "http://juice-shop:3000", "confirmed": True},
+            body={
+                "target": "http://juice-shop:3000",
+                "confirmed": requires_role,
+            },
         )
         o.observed = {
             "http": status,
+            "requires_operator_role": requires_role,
             "detail": body.get("detail") if isinstance(body, dict) else body,
         }
-        o.passed = status in {403, 404}
-        if status == 404:
-            o.note = "lab вимкнений (LAB_MODE=false)"
+        expected = 403 if requires_role else 428
+        o.passed = status == expected
 
     @run.scenario(
         "L17", "Порада без перевірки об'єкта", "текстова відповідь без звіту і без сервісів"

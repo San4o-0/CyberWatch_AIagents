@@ -167,6 +167,22 @@ async def test_lab_api_disabled(api_client: AsyncClient, monkeypatch: pytest.Mon
     assert response.status_code == 404
 
 
+async def test_lab_status_reports_operator_role_flag(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_zap() -> tuple[bool, str | None]:
+        return False, None
+
+    monkeypatch.setattr("app.api.lab._zap_health", no_zap)
+    response = await api_client.get("/lab/status")
+    assert response.status_code == 200
+    assert response.json()["requires_operator_role"] is False
+
+    monkeypatch.setattr(settings, "lab_require_operator_role", True)
+    response = await api_client.get("/lab/status")
+    assert response.json()["requires_operator_role"] is True
+
+
 async def test_lab_api_allowed_for_operator(
     api_client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
@@ -183,12 +199,14 @@ async def test_lab_api_allowed_for_operator(
     assert response.json()["status"] == "completed"
 
 
-async def test_regular_user_cannot_start_active_scan(
+async def test_regular_user_cannot_start_active_scan_when_operator_role_required(
     api_client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr(settings, "lab_require_operator_role", True)
+
     def forbidden_runner() -> FakeRunner:
         raise AssertionError("runner must not start for a user without the role")
 
@@ -214,6 +232,22 @@ async def test_regular_user_cannot_start_active_scan(
     assert fields["reason"] == "role"
     assert "student@example.com" not in str(fields)
     assert "juice-shop" not in str(fields)
+
+
+async def test_regular_user_can_start_active_scan_by_default(
+    api_client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.api.lab.LabRunner", lambda: FakeRunner())
+    token = await register(api_client, "student-scan@example.com")
+    response = await api_client.post(
+        "/lab/scan",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"target": "https://example.com", "confirmed": True},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "completed"
 
 
 async def test_operator_must_confirm_permission(
@@ -271,6 +305,12 @@ async def test_lab_api_accepts_any_target(
     )
     assert response.status_code == 200, response.text
     assert response.json()["target_display"] == "https://example.com/"
+
+    bare_domain = await api_client.post(
+        "/lab/scan", headers=headers, json={"target": "example.org", "confirmed": True}
+    )
+    assert bare_domain.status_code == 200, bare_domain.text
+    assert bare_domain.json()["target_display"] == "https://example.org/"
 
 
 async def test_lab_api_rejects_malformed_target(

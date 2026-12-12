@@ -28,6 +28,11 @@ def validate_target(value: str) -> str:
     raw = value.strip()
     if not raw:
         raise LabTargetError("Порожній target")
+    # Accept a bare domain the same way the rest of the app does: "example.com" and
+    # "example.com/path" mean https. Without this, scanning an external site typed
+    # without a scheme was rejected as "not http/https".
+    if "://" not in raw:
+        raw = f"https:{raw}" if raw.startswith("//") else f"https://{raw}"
     try:
         parts = urlsplit(raw)
     except ValueError as exc:

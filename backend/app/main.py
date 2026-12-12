@@ -14,6 +14,7 @@ from app.api import (
     breach,
     chat,
     checks,
+    engagement,
     files,
     lab,
     oauth,
@@ -108,4 +109,5 @@ app.include_router(username.router)
 app.include_router(files.router)
 app.include_router(audit.router)
 app.include_router(lab.router)
+app.include_router(engagement.router)
 app.include_router(system.router)

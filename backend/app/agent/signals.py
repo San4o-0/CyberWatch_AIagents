@@ -343,12 +343,23 @@ def hibp_signals(data: dict[str, Any]) -> list[RiskSignal]:
         details.append(
             {
                 "name": item.get("name"),
+                "title": item.get("title"),
+                "domain": item.get("domain"),
                 "breach_date": item.get("breach_date"),
+                "added_date": item.get("added_date"),
                 "data_classes": item.get("data_classes") or [],
                 "is_verified": item.get("is_verified"),
                 "is_sensitive": item.get("is_sensitive"),
                 "is_spam_list": item.get("is_spam_list"),
                 "pwn_count": item.get("pwn_count"),
+                "description": item.get("description"),
+                "disclosure_url": item.get("disclosure_url"),
+                "attribution": item.get("attribution"),
+                "is_malware": item.get("is_malware"),
+                "is_fabricated": item.get("is_fabricated"),
+                "is_retired": item.get("is_retired"),
+                "is_subscription_free": item.get("is_subscription_free"),
+                "industry": item.get("industry"),
             }
         )
     if not details:
@@ -479,6 +490,8 @@ def username_signals(data: dict[str, Any]) -> list[RiskSignal]:
                 "count": count,
                 "accounts": cleaned[:200],
                 "unresolved": data.get("unresolved") or [],
+                "checked": data.get("checked"),
+                "answered": data.get("answered"),
                 "sites": [item["site"] for item in cleaned[:10]],
                 "categories": sorted(tags)[:20],
                 "sensitive_categories": sensitive,

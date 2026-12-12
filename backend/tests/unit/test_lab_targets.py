@@ -16,6 +16,13 @@ def test_any_http_target_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     assert validate_target("http://192.168.1.10:8080/admin") == ("http://192.168.1.10:8080/admin")
 
 
+def test_bare_external_domain_gets_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "lab_mode", True)
+    assert validate_target("example.com") == "https://example.com/"
+    assert validate_target("www.example.com/login?x=1") == "https://www.example.com/login?x=1"
+    assert validate_target("//example.org") == "https://example.org/"
+
+
 def test_default_targets_are_only_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "lab_mode", True)
     monkeypatch.setattr(settings, "lab_targets", "http://juice-shop:3000,http://localhost:3000")

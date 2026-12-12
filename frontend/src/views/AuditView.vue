@@ -93,8 +93,9 @@ async function runAudit(): Promise<void> {
     </label>
 
     <p class="audit-note">
-      Активні атаки, SQL injection, brute force і packet spoofing не виконуються. Для таких
-      перевірок потрібен окремий авторизований lab-стенд.
+      Активні атаки, SQL injection, brute force і packet spoofing тут не виконуються.
+      Для активного ZAP-сканування перейдіть на сторінку
+      <RouterLink to="/engagement">«Оцінка сайту»</RouterLink>.
     </p>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>

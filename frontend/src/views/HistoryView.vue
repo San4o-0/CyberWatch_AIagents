@@ -8,20 +8,24 @@ import type {
   AuditSummary,
   CheckDetail,
   CheckSummary,
+  EngagementDetail,
+  EngagementSummary,
   LabDetail,
   LabSummary,
 } from '../api/types'
 import AuditReportCard from '../components/AuditReportCard.vue'
 import BreachCard from '../components/BreachCard.vue'
+import EngagementReportCard from '../components/EngagementReportCard.vue'
 import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
 import UsernameCard from '../components/UsernameCard.vue'
 
-type Tab = 'checks' | 'audits' | 'lab'
+type Tab = 'checks' | 'engagements' | 'audits' | 'lab'
 
 const activeTab = ref<Tab>('checks')
 const checks = ref<CheckSummary[]>([])
+const engagements = ref<EngagementSummary[]>([])
 const audits = ref<AuditSummary[]>([])
 const labScans = ref<LabSummary[]>([])
 const loading = ref(true)
@@ -30,6 +34,7 @@ const error = ref('')
 const deletingId = ref<string | null>(null)
 
 const selectedCheck = ref<CheckDetail | null>(null)
+const selectedEngagement = ref<EngagementDetail | null>(null)
 const selectedAudit = ref<AuditDetail | null>(null)
 const selectedLab = ref<LabDetail | null>(null)
 
@@ -44,6 +49,7 @@ const kindLabels: Record<CheckSummary['kind'], string> = {
 
 const counts = computed(() => ({
   checks: checks.value.length,
+  engagements: engagements.value.length,
   audits: audits.value.length,
   lab: labScans.value.length,
 }))
@@ -64,6 +70,7 @@ function formatDate(value: string): string {
 
 function clearSelection(): void {
   selectedCheck.value = null
+  selectedEngagement.value = null
   selectedAudit.value = null
   selectedLab.value = null
 }
@@ -78,6 +85,11 @@ async function load(): Promise<void> {
   try {
     checks.value = await api.listChecks()
     audits.value = await api.listAudits()
+    try {
+      engagements.value = await api.listEngagementRuns()
+    } catch {
+      engagements.value = []
+    }
     try {
       labScans.value = await api.listLabScans()
     } catch {
@@ -96,6 +108,19 @@ async function openCheck(check: CheckSummary): Promise<void> {
   clearSelection()
   try {
     selectedCheck.value = await api.getCheck(check.id)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function openEngagement(item: EngagementSummary): Promise<void> {
+  detailLoading.value = true
+  error.value = ''
+  clearSelection()
+  try {
+    selectedEngagement.value = await api.getEngagementRun(item.id)
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -136,6 +161,20 @@ async function removeCheck(check: CheckSummary): Promise<void> {
     await api.deleteCheck(check.id)
     checks.value = checks.value.filter((item) => item.id !== check.id)
     if (selectedCheck.value?.id === check.id) clearSelection()
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    deletingId.value = null
+  }
+}
+
+async function removeEngagement(item: EngagementSummary): Promise<void> {
+  if (!window.confirm(`Видалити оцінку «${item.target_display}»?`)) return
+  deletingId.value = item.id
+  try {
+    await api.deleteEngagementRun(item.id)
+    engagements.value = engagements.value.filter((row) => row.id !== item.id)
+    if (selectedEngagement.value?.id === item.id) clearSelection()
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -188,7 +227,8 @@ onUnmounted(() => {
         <p class="eyebrow">Особистий журнал</p>
         <h1>Мої перевірки</h1>
         <p class="muted">
-          Тут зберігаються лише ваші дані: перевірки, пасивні аудити й lab-скани.
+          Тут зберігаються лише ваші дані: перевірки, оцінки сайту, пасивні аудити
+          й ZAP-скани.
         </p>
       </div>
       <button class="secondary-button" type="button" :disabled="loading" @click="load">
@@ -207,6 +247,14 @@ onUnmounted(() => {
       </button>
       <button
         class="history-tab"
+        :class="{ active: activeTab === 'engagements' }"
+        type="button"
+        @click="activeTab = 'engagements'"
+      >
+        Оцінки <span>{{ counts.engagements }}</span>
+      </button>
+      <button
+        class="history-tab"
         :class="{ active: activeTab === 'audits' }"
         type="button"
         @click="activeTab = 'audits'"
@@ -219,7 +267,7 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'lab'"
       >
-        Сканер <span>{{ counts.lab }}</span>
+        ZAP-скани <span>{{ counts.lab }}</span>
       </button>
     </div>
 
@@ -249,6 +297,39 @@ onUnmounted(() => {
                 :disabled="deletingId === check.id"
                 aria-label="Видалити перевірку"
                 @click="removeCheck(check)"
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div v-else-if="activeTab === 'engagements'">
+        <div v-if="engagements.length === 0" class="empty-state">
+          <span class="empty-icon" aria-hidden="true">◈</span>
+          <h2>Оцінок ще немає</h2>
+          <p class="muted">
+            Запустіть швидку оцінку на сторінці «Оцінка сайту». Повні ZAP-скани
+            зберігаються в сусідній вкладці «ZAP-скани».
+          </p>
+          <RouterLink class="primary-button" to="/engagement">Перейти до оцінки</RouterLink>
+        </div>
+        <ul v-else class="history-list">
+          <li v-for="item in engagements" :key="item.id" class="history-item">
+            <button class="history-main" type="button" @click="openEngagement(item)">
+              <span class="history-kind">Оцінка · {{ item.mode }}</span>
+              <span class="history-target">{{ item.target_display }}</span>
+              <span class="history-date">{{ formatDate(item.created_at) }}</span>
+            </button>
+            <div class="history-side">
+              <RiskBadge :level="item.risk_level" compact />
+              <button
+                class="icon-button"
+                type="button"
+                :disabled="deletingId === item.id"
+                aria-label="Видалити оцінку"
+                @click="removeEngagement(item)"
               >
                 ×
               </button>
@@ -290,14 +371,16 @@ onUnmounted(() => {
       <div v-else>
         <div v-if="labScans.length === 0" class="empty-state">
           <span class="empty-icon" aria-hidden="true">△</span>
-          <h2>Lab-сканів ще немає</h2>
-          <p class="muted">Запустіть ZAP-скан сайту або перевірку пошти у «Сканері».</p>
-          <RouterLink class="primary-button" to="/scan">Перейти до сканера</RouterLink>
+          <h2>ZAP-сканів ще немає</h2>
+          <p class="muted">
+            Запустіть повне сканування на сторінці «Оцінка сайту» — результат з’явиться тут.
+          </p>
+          <RouterLink class="primary-button" to="/engagement">Перейти до оцінки</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="scan in labScans" :key="scan.id" class="history-item">
             <button class="history-main" type="button" @click="openLab(scan)">
-              <span class="history-kind">Lab</span>
+              <span class="history-kind">ZAP</span>
               <span class="history-target">{{ scan.target_display }}</span>
               <span class="history-date">{{ formatDate(scan.created_at) }}</span>
             </button>
@@ -318,7 +401,11 @@ onUnmounted(() => {
       </div>
     </template>
 
-    <div v-if="selectedCheck || selectedAudit || selectedLab || detailLoading" class="modal-backdrop" @click.self="clearSelection">
+    <div
+      v-if="selectedCheck || selectedEngagement || selectedAudit || selectedLab || detailLoading"
+      class="modal-backdrop"
+      @click.self="clearSelection"
+    >
       <div class="modal" role="dialog" aria-modal="true" aria-label="Повний звіт">
         <button class="modal-close" type="button" aria-label="Закрити" @click="clearSelection">×</button>
         <p v-if="detailLoading" class="muted">Завантажую звіт…</p>
@@ -341,12 +428,18 @@ onUnmounted(() => {
             :title="selectedCheck.kind === 'message' ? undefined : selectedCheck.target_display"
           />
         </template>
+        <template v-else-if="selectedEngagement">
+          <EngagementReportCard
+            :report="selectedEngagement.report"
+            :target="selectedEngagement.target_display"
+          />
+        </template>
         <template v-else-if="selectedAudit">
           <p class="eyebrow">Аудит · {{ formatDate(selectedAudit.created_at) }}</p>
           <AuditReportCard :report="selectedAudit.report" :target="selectedAudit.target_display" />
         </template>
         <template v-else-if="selectedLab">
-          <p class="eyebrow">Lab · {{ formatDate(selectedLab.created_at) }}</p>
+          <p class="eyebrow">ZAP-скан · {{ formatDate(selectedLab.created_at) }}</p>
           <LabReportCard :report="selectedLab.report" :target="selectedLab.target_display" />
         </template>
       </div>
