@@ -51,6 +51,7 @@ uv sync --locked && uv run pytest && uv run pytest -m mcp_live && uv run python 
 ## Сценарії короткого захисту
 
 План на 7 хвилин і кроки — [docs/DEMO.md → План захисту](docs/DEMO.md).
+Те саме простими словами, з відповідями на ймовірні питання — [docs/DEFENSE.md](docs/DEFENSE.md).
 
 | Крок захисту | Сценарій | Автоматичний доказ |
 |---|---|---|
