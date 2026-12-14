@@ -109,15 +109,6 @@ def _signal_fact(signal: RiskSignal) -> str:
         password = value.get("password")
         suffix = f" (стандартний пароль «{password}»)" if password else ""
         return f"Архів захищений паролем{suffix}. Так шахраї обходять антивірусну перевірку пошти."
-    if signal.signal_id == "sandbox_behavior":
-        family = ", ".join(value.get("family") or [])
-        family_text = f", сімейство: {family}" if family else ""
-        signatures = "; ".join(value.get("signatures") or [])
-        seen = f" Помічено: {signatures}." if signatures else ""
-        return (
-            f"Пісочниця Triage запустила файл в ізольованій VM і оцінила поведінку на "
-            f"{value.get('score')}/10{family_text}.{seen}"
-        )
     if signal.signal_id == "vt_file_reputation":
         malicious = int(value.get("malicious") or 0)
         suspicious = int(value.get("suspicious") or 0)
@@ -167,6 +158,36 @@ def _signal_fact(signal: RiskSignal) -> str:
             f"Образ диска (.{value.get('extension')}): у таких файлах часто ховають програми, "
             "щоб обійти захист пошти й браузера."
         )
+    if signal.signal_id.startswith("script_"):
+        language = {
+            "batch": "командний файл (.bat/.cmd)",
+            "powershell": "скрипт PowerShell",
+            "shell": "shell-скрипт",
+            "vbscript": "скрипт VBScript",
+            "python": "скрипт Python",
+        }.get(str(value.get("language")), "скрипт")
+        texts = {
+            "script_encoded_command": (
+                f"У {language} є закодована або обфускована команда — так часто ховають "
+                "шкідливий код."
+            ),
+            "script_download": f"{language.capitalize()} завантажує щось з інтернету.",
+            "script_hidden_execution": (
+                f"{language.capitalize()} запускає команди приховано або в обхід політики запуску."
+            ),
+            "script_persistence": (
+                f"{language.capitalize()} додає себе або інший код в автозапуск."
+            ),
+            "script_defense_evasion": (
+                f"{language.capitalize()} намагається вимкнути захист або стерти журнали."
+            ),
+            "script_credential_access": (
+                f"{language.capitalize()} звертається до паролів або системних секретів."
+            ),
+        }
+        matches = "; ".join(str(item) for item in value.get("matches") or [])
+        suffix = f" Приклади: {matches}." if matches else ""
+        return texts.get(signal.signal_id, f"У {language} є підозрілі команди.") + suffix
     if signal.signal_id == "email_domain_missing":
         return (
             f"Домену пошти {value.get('domain')} не існує — на таку адресу не можна надіслати "
@@ -452,6 +473,16 @@ def template_report(
             f"{provider} не знайшов цю пошту у відомих витоках. Це не гарантує, "
             "що акаунт ніколи не був скомпрометований."
         )
+    elif kind is CheckKind.FILE and result.level is RiskLevel.HIGH:
+        summary = (
+            "Файл має серйозні ознаки загрози. Не відкривайте його і не запускайте; "
+            "якщо вже відкривали — перевірте комп'ютер антивірусом."
+        )
+    elif kind is CheckKind.FILE and result.level is RiskLevel.MEDIUM:
+        summary = (
+            "Файл має підозрілі ознаки. Не відкривайте його, якщо не чекали або не "
+            "впевнені у джерелі."
+        )
     elif result.level is RiskLevel.HIGH:
         summary = (
             "Виявлено серйозні ознаки загрози. Не переходьте за посиланням, не вводьте "
@@ -497,6 +528,11 @@ def template_report(
             recommendations.append(
                 "Файл замаскований: видаліть його і не пересилайте іншим; якщо вже запустили — "
                 "перевірте комп'ютер антивірусом і змініть паролі з іншого пристрою."
+            )
+        if any(signal_id.startswith("script_") for signal_id in signal_ids):
+            recommendations.append(
+                "У скрипті знайдено підозрілі команди: не запускайте його, поки не переглянете "
+                "вміст у текстовому редакторі й не переконаєтеся, що він безпечний."
             )
     if signal_ids & {"email_domain_missing", "email_domain_lookalike"}:
         recommendations.append(

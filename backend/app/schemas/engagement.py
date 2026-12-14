@@ -49,9 +49,16 @@ class EngagementChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     report: dict[str, Any] | None = None
     history: list[EngagementChatMessage] = Field(default_factory=list, max_length=12)
+    context_key: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9:_-]+$")
 
 
 class EngagementChatResponse(BaseModel):
     reply: str
     source: Literal["model", "template"]
     trace_id: str
+    context_key: str | None = None
+
+
+class EngagementChatHistory(BaseModel):
+    context_key: str | None = None
+    messages: list[EngagementChatMessage] = Field(default_factory=list)

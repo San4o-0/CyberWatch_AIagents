@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
 
 from app.api import files as files_api
 from app.config import settings
+from app.db.models import FileJob
 from app.services import file_jobs
 from tests.integration.test_agent import FakeHub
 
@@ -34,6 +37,7 @@ def static_pe(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "kind": "pe",
         "pe": {"valid": True, "machine": "x86", "signed": False, "packed": False},
         "archive": None,
+        "script": None,
         **(data or {}),
     }
 
@@ -70,50 +74,41 @@ async def upload(
     return response.json()
 
 
-async def test_sandbox_flow_from_upload_to_verdict(
+async def test_virustotal_flow_from_upload_to_verdict(
     api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
 ) -> None:
     seen_in_quarantine: list[bool] = []
 
     def accept(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        assert tool == "vt_upload_file"
         seen_in_quarantine.append(Path(args["path"]).is_file())
         assert args["file_name"] == "invoice.exe"
-        if tool == "vt_upload_file":
-            return {"submitted": True, "analysis_id": "YWJjZGVmZ2g="}
-        return {"submitted": True, "sample_id": "251210-abc123"}
+        return {"submitted": True, "analysis_id": "YWJjZGVmZ2g="}
 
     hub = use(
         monkeypatch,
         {
             "vt_file_report": {"found": False},
             "vt_upload_file": accept,
-            "triage_submit": accept,
             "vt_analysis": {"completed": True, "status": "completed", "malicious": 51},
-            "triage_status": {"reported": True, "status": "reported"},
-            "triage_report": {
-                "score": 10,
-                "family": ["agenttesla"],
-                "signatures": [{"name": "Reads browser passwords", "score": 9}],
-                "permalink": "https://tria.ge/251210-abc123",
-            },
         },
         static_pe(),
     )
     headers = await login(api_client)
 
-    started = await upload(api_client, headers, send_virustotal="true", send_triage="true")
+    started = await upload(api_client, headers, send_virustotal="true")
     assert started["status"] == "running"
     assert started["virustotal"]["state"] == "uploading"
-    assert started["triage"]["state"] == "uploading"
-    assert seen_in_quarantine == [True, True]
+    assert "triage" not in started
+    assert seen_in_quarantine == [True]
     assert is_empty(quarantine)
 
     done = (await api_client.get(f"/files/jobs/{started['id']}", headers=headers)).json()
     assert done["status"] == "completed"
     assert done["report"]["risk_level"] == "high"
     signal_ids = {finding["signal_id"] for finding in done["report"]["findings"]}
-    assert {"sandbox_behavior", "vt_file_reputation"} <= signal_ids
-    assert done["triage"]["score"] == 10
+    assert "vt_file_reputation" in signal_ids
+    assert "triage" not in done
     assert hub.count("vt_analysis") == 1
 
     history = (await api_client.get("/checks", headers=headers)).json()
@@ -175,6 +170,7 @@ async def test_archive_member_is_named_in_findings(
         "magic": "504b0304",
         "kind": "zip",
         "pe": None,
+        "script": None,
         "archive": {
             "format": "zip",
             "encrypted": True,
@@ -260,3 +256,94 @@ async def test_new_consent_starts_a_new_job(
     assert again_local["reused"] is True
     assert again_local["id"] in {local_only["id"], with_virustotal["id"]}
     assert hub.count("vt_upload_file") == 1
+
+
+async def test_script_upload_reports_suspicious_commands(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    static = {
+        "sha256": "a" * 64,
+        "size": 64,
+        "magic": "406563686f206f6666",
+        "kind": "other",
+        "pe": None,
+        "archive": None,
+        "script": {
+            "language": "batch",
+            "lines": 3,
+            "truncated": False,
+            "indicators": [
+                {"kind": "encoded_command", "line": 2, "match": "-EncodedCommand"},
+                {"kind": "download", "line": 3, "match": "curl"},
+            ],
+        },
+    }
+    use(monkeypatch, {"vt_file_report": {"found": False}}, static)
+    headers = await login(api_client, "script@example.com")
+    result = await upload(api_client, headers, name="update.bat")
+
+    assert result["status"] == "completed"
+    assert result["report"]["risk_level"] == "high"
+    signal_ids = {finding["signal_id"] for finding in result["report"]["findings"]}
+    assert {"file_script", "script_encoded_command", "script_download"} <= signal_ids
+    find = {finding["signal_id"]: finding["text"] for finding in result["report"]["findings"]}
+    assert "закодована" in find["script_encoded_command"]
+    assert "рядок 2" in find["script_encoded_command"]
+    assert result["static"]["script"]["language"] == "batch"
+    assert len(result["static"]["script"]["indicators"]) == 2
+    recommendations = " ".join(result["report"]["recommendations"])
+    assert "не запускайте його" in recommendations
+    assert is_empty(quarantine)
+
+
+async def test_old_cached_job_without_script_report_is_reanalyzed(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    old_static = static_pe()
+    old_static.pop("script")
+    use(monkeypatch, {"vt_file_report": {"found": False}}, old_static)
+    headers = await login(api_client, "upgrade@example.com")
+    first = await upload(api_client, headers, name="update.bat")
+
+    use(monkeypatch, {"vt_file_report": {"found": False}}, static_pe())
+    second = await upload(api_client, headers, name="update.bat")
+
+    assert second["id"] != first["id"]
+    assert second["reused"] is False
+    assert second["static"]["script"] is None
+    assert is_empty(quarantine)
+
+
+async def test_foreign_conversation_does_not_create_an_orphan_job(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    quarantine: Path,
+    session_factory: Any,
+) -> None:
+    hub = use(
+        monkeypatch,
+        {
+            "vt_file_report": {"found": False},
+            "vt_upload_file": {"submitted": True, "analysis_id": "YWJjZGVmZ2g="},
+            "vt_analysis": {"completed": False, "status": "queued"},
+        },
+        static_pe(),
+    )
+    owner = await login(api_client, "owner-jobs@example.com")
+    stranger = await login(api_client, "stranger-jobs@example.com")
+    foreign_chat = str(uuid.uuid4())
+    await upload(api_client, owner, conversation_id=foreign_chat)
+
+    response = await api_client.post(
+        "/files/analyze",
+        files={"file": ("stranger.exe", b"MZ" + b"\x00" * 126, "application/octet-stream")},
+        data={"conversation_id": foreign_chat, "send_virustotal": "true"},
+        headers=stranger,
+    )
+
+    assert response.status_code == 404
+    async with session_factory() as session:
+        jobs = await session.scalar(select(func.count()).select_from(FileJob))
+    assert jobs == 1
+    assert hub.count("vt_upload_file") == 0
+    assert is_empty(quarantine)

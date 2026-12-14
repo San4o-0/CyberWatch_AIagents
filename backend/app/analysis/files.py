@@ -76,6 +76,14 @@ _NATIVE_EXTENSIONS = {
     "elf": {"elf", "bin", "run", "so", "out"},
     "macho": {"app", "dylib", "bin"},
 }
+SCRIPT_INDICATOR_IMPACT = {
+    "encoded_command": Impact.HIGH,
+    "defense_evasion": Impact.HIGH,
+    "credential_access": Impact.HIGH,
+    "download": Impact.MEDIUM,
+    "hidden_execution": Impact.MEDIUM,
+    "persistence": Impact.MEDIUM,
+}
 
 
 def detect_type(magic_hex: str) -> str | None:
@@ -218,11 +226,39 @@ def archive_members(report: dict[str, Any]) -> list[dict[str, Any]]:
     return _members(archive) if isinstance(archive, dict) else []
 
 
+def script_signals(report: dict[str, Any]) -> list[RiskSignal]:
+    script = report.get("script")
+    if not isinstance(script, dict):
+        return []
+    language = str(script.get("language") or "script")
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in script.get("indicators") or []:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("kind") or "")
+        if kind in SCRIPT_INDICATOR_IMPACT:
+            grouped.setdefault(kind, []).append(item)
+    signals: list[RiskSignal] = []
+    for kind, items in grouped.items():
+        matches = [
+            f"рядок {item.get('line')}: {str(item.get('match') or '')[:60]}" for item in items[:3]
+        ]
+        signals.append(
+            _signal(
+                f"script_{kind}",
+                SCRIPT_INDICATOR_IMPACT[kind],
+                {"language": language, "kind": kind, "matches": matches},
+            )
+        )
+    return signals
+
+
 def static_signals(report: dict[str, Any]) -> list[RiskSignal]:
     signals: list[RiskSignal] = []
     pe = report.get("pe")
     if isinstance(pe, dict):
         signals.extend(pe_signals(pe))
+    signals.extend(script_signals(report))
     archive = report.get("archive")
     if not isinstance(archive, dict):
         return signals
@@ -239,28 +275,3 @@ def static_signals(report: dict[str, Any]) -> list[RiskSignal]:
         if isinstance(member.get("pe"), dict):
             signals.extend(pe_signals(member["pe"], name))
     return signals
-
-
-def sandbox_signals(triage: dict[str, Any]) -> list[RiskSignal]:
-    report = triage.get("report")
-    if not isinstance(report, dict) or report.get("score") is None:
-        return []
-    score = int(report["score"])
-    if score >= 8:
-        impact = Impact.HIGH
-    elif score >= 6:
-        impact = Impact.MEDIUM
-    else:
-        return []
-    return [
-        RiskSignal(
-            signal_id="sandbox_behavior",
-            source="Triage",
-            impact=impact,
-            value={
-                "score": score,
-                "family": (report.get("family") or [])[:3],
-                "signatures": [item["name"] for item in (report.get("signatures") or [])[:5]],
-            },
-        )
-    ]

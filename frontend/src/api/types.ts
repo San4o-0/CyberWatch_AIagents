@@ -324,6 +324,12 @@ export interface EngagementChatResponse {
   reply: string
   source: 'model' | 'template'
   trace_id: string
+  context_key?: string | null
+}
+
+export interface EngagementChatHistory {
+  context_key: string | null
+  messages: EngagementChatTurn[]
 }
 
 export type UserRole = 'user' | 'lab_operator'
@@ -360,7 +366,6 @@ export interface FileCheckResponse {
 export interface FileOptions {
   max_upload_mb: number
   virustotal: boolean
-  triage: boolean
   analyzer: boolean
 }
 
@@ -392,6 +397,12 @@ export interface FileJob {
       truncated: boolean | null
       bomb_suspected: boolean | null
     } | null
+    script: {
+      language: string | null
+      lines: number | null
+      truncated: boolean
+      indicators: { kind: string | null; line: number | null; match: string | null }[]
+    } | null
     members: { name: string; size: number | null; sha256: string | null }[]
   }
   virustotal: {
@@ -400,14 +411,6 @@ export interface FileJob {
     malicious: number | null
     suspicious: number | null
     permalink: string
-  }
-  triage: {
-    requested: boolean
-    state: string | null
-    score: number | null
-    family: string[]
-    signatures: { name: string; score: number }[]
-    permalink: string | null
   }
   check_id: string | null
 }

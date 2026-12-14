@@ -15,7 +15,7 @@ from app.analysis.files import file_name_signals, vt_file_signals
 from app.analysis.risk_score import risk_score
 from app.api.deps import CurrentUser, DbSession
 from app.config import settings
-from app.db.models import Check, FileJob
+from app.db.models import Check, Conversation, FileJob
 from app.enums import CheckKind
 from app.mcp_client.client import mcp_hub
 from app.observability.logging import trace_id_var
@@ -48,6 +48,17 @@ router = APIRouter(prefix="/files", tags=["files"])
 def _display_name(file_name: str) -> str:
     cleaned = "".join(char for char in file_name if char.isprintable()).strip()
     return cleaned[:255] or "файл без назви"
+
+
+async def _ensure_chat_access(
+    session: DbSession, user_id: uuid.UUID, conversation_id: uuid.UUID | None
+) -> None:
+    """Reject another user's chat before any external lookup, upload or job is created."""
+    if conversation_id is None:
+        return
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is not None and conversation.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Розмову не знайдено")
 
 
 async def _keep_in_chat(
@@ -87,6 +98,7 @@ async def check_file(
             headers={"Retry-After": "3600"},
         )
 
+    await _ensure_chat_access(session, user.id, payload.conversation_id)
     sha256 = payload.sha256.lower()
     display = _display_name(payload.file_name)
     collected = Collected(kind=CheckKind.FILE, target_display=display, target_hash=sha256)
@@ -147,7 +159,6 @@ async def file_options(user: CurrentUser) -> FileOptions:
     return FileOptions(
         max_upload_mb=settings.max_upload_mb,
         virustotal=await _configured("vt_configured"),
-        triage=await _configured("triage_configured"),
         analyzer=await analyzer_available(),
     )
 
@@ -159,7 +170,6 @@ async def analyze_file(
     background: BackgroundTasks,
     file: Annotated[UploadFile, File()],
     send_virustotal: Annotated[bool, Form()] = False,
-    send_triage: Annotated[bool, Form()] = False,
     conversation_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> FileJobOut:
     cutoff = datetime.now(UTC) - timedelta(hours=1)
@@ -174,6 +184,7 @@ async def analyze_file(
             detail="Перевищено ліміт завантажень файлів на годину.",
             headers={"Retry-After": "3600"},
         )
+    await _ensure_chat_access(session, user.id, conversation_id)
     job_id = uuid.uuid4()
     path = quarantine_path(job_id)
     try:
@@ -201,7 +212,6 @@ async def analyze_file(
                 user.id,
                 digest,
                 send_virustotal=send_virustotal,
-                send_triage=send_triage,
             )
             if existing is not None:
                 job = await refresh_job(session, mcp_hub, existing)
@@ -217,7 +227,6 @@ async def analyze_file(
                 digest,
                 size,
                 send_virustotal=send_virustotal,
-                send_triage=send_triage,
             )
         await _attach_job(session, user.id, conversation_id, job)
         submit_later = needs_submission(job)

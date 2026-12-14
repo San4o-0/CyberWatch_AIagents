@@ -33,10 +33,20 @@ const roeText = ref('')
 const manualRoe = ref(false)
 
 const chatMessages = ref<EngagementChatTurn[]>([])
+const chatContextKey = ref<string | null>(null)
 const chatInput = ref('')
 const chatLoading = ref(false)
 const chatError = ref('')
 const chatLog = ref<HTMLElement | null>(null)
+
+const GREETING =
+  'Привіт! Я допоможу розібратися з безпекою вашого сайту. ' +
+  'Запустіть швидку оцінку або повне сканування, і я поясню знахідки ' +
+  'та підкажу, що виправити першим.'
+
+function greeting(): EngagementChatTurn[] {
+  return [{ role: 'assistant', content: GREETING }]
+}
 
 const suggestions = [
   'Що виправити першим?',
@@ -199,6 +209,47 @@ async function scrollChat(): Promise<void> {
   if (chatLog.value) chatLog.value.scrollTop = chatLog.value.scrollHeight
 }
 
+async function loadChatHistory(key: string): Promise<EngagementChatTurn[]> {
+  try {
+    const history = await api.engagementChatHistory(key)
+    return history.messages
+  } catch {
+    return []
+  }
+}
+
+async function restoreLatestChat(): Promise<void> {
+  try {
+    const history = await api.engagementChatHistory()
+    const key = history.context_key
+    if (!key || !history.messages.length) return
+    chatContextKey.value = key
+    chatMessages.value = history.messages
+    if (key.startsWith('engagement:')) {
+      try {
+        const detail = await api.getEngagementRun(key.slice('engagement:'.length))
+        report.value = detail.report
+        labReport.value = null
+        target.value = detail.report.target
+      } catch {
+        // The run could have been deleted; keep the saved chat visible.
+      }
+    } else if (key.startsWith('lab:')) {
+      try {
+        const detail = await api.getLabScan(key.slice('lab:'.length))
+        labReport.value = detail.report
+        report.value = null
+        target.value = detail.target_display
+      } catch {
+        // The scan could have been deleted; keep the saved chat visible.
+      }
+    }
+    void scrollChat()
+  } catch {
+    // Chat history is optional; the page still works without it.
+  }
+}
+
 async function sendChat(preset?: string): Promise<void> {
   const text = (preset ?? chatInput.value).trim()
   if (!text || chatLoading.value) return
@@ -209,7 +260,13 @@ async function sendChat(preset?: string): Promise<void> {
   void scrollChat()
   try {
     const history = chatMessages.value.slice(0, -1).slice(-10)
-    const response = await api.engagementChat(text, chatReport.value, history)
+    const response = await api.engagementChat(
+      text,
+      chatReport.value,
+      history,
+      chatContextKey.value ?? undefined,
+    )
+    if (response.context_key) chatContextKey.value = response.context_key
     chatMessages.value.push({ role: 'assistant', content: response.reply })
   } catch (caught) {
     chatError.value = errorMessage(caught)
@@ -238,13 +295,17 @@ async function runAssessment(): Promise<void> {
     const result = response.report
     if (result) {
       report.value = result
-      chatMessages.value.push({
-        role: 'assistant',
-        content:
-          `Огляд завершено. Ризик: ${result.risk_level}. ` +
-          `Знайдено пунктів: ${result.findings.length}. ` +
-          'Запитайте, що виправити першим, або попросіть пояснити будь-яку знахідку.',
-      })
+      chatContextKey.value = `engagement:${response.run_id ?? result.engagement_id}`
+      chatMessages.value = [
+        ...greeting(),
+        {
+          role: 'assistant',
+          content:
+            `Огляд завершено. Ризик: ${result.risk_level}. ` +
+            `Знайдено пунктів: ${result.findings.length}. ` +
+            'Запитайте, що виправити першим, або попросіть пояснити будь-яку знахідку.',
+        },
+      ]
       void scrollChat()
     }
     await loadRuns()
@@ -266,13 +327,17 @@ async function runFullScan(): Promise<void> {
     const result = response.report
     if (result) {
       labReport.value = result
-      chatMessages.value.push({
-        role: 'assistant',
-        content:
-          `Повне сканування ZAP завершено. Ризик: ${result.risk_level}. ` +
-          `Типів проблем: ${result.alerts.length}. ` +
-          'Запитайте, що виправити першим, або попросіть пояснити будь-яке сповіщення.',
-      })
+      chatContextKey.value = response.scan_id ? `lab:${response.scan_id}` : null
+      chatMessages.value = [
+        ...greeting(),
+        {
+          role: 'assistant',
+          content:
+            `Повне сканування ZAP завершено. Ризик: ${result.risk_level}. ` +
+            `Типів проблем: ${result.alerts.length}. ` +
+            'Запитайте, що виправити першим, або попросіть пояснити будь-яке сповіщення.',
+        },
+      ]
       void scrollChat()
     }
   } catch (caught) {
@@ -288,10 +353,18 @@ async function openRun(id: string): Promise<void> {
     report.value = detail.report
     labReport.value = null
     target.value = detail.report.target
-    chatMessages.value.push({
-      role: 'assistant',
-      content: `Завантажено звіт ${detail.engagement_id} для ${detail.target_display}. Можете запитати про його знахідки.`,
-    })
+    const key = `engagement:${detail.id}`
+    chatContextKey.value = key
+    const restored = await loadChatHistory(key)
+    chatMessages.value = restored.length
+      ? restored
+      : [
+          ...greeting(),
+          {
+            role: 'assistant',
+            content: `Завантажено звіт ${detail.engagement_id} для ${detail.target_display}. Можете запитати про його знахідки.`,
+          },
+        ]
     void scrollChat()
   } catch (caught) {
     error.value = errorMessage(caught)
@@ -301,6 +374,13 @@ async function openRun(id: string): Promise<void> {
 async function deleteRun(id: string): Promise<void> {
   try {
     await api.deleteEngagementRun(id)
+    if (chatContextKey.value === `engagement:${id}`) {
+      report.value = null
+      target.value = ''
+      chatContextKey.value = null
+      chatMessages.value = greeting()
+      chatError.value = ''
+    }
     await loadRuns()
   } catch (caught) {
     error.value = errorMessage(caught)
@@ -313,15 +393,8 @@ function formatDate(value: string): string {
 }
 
 onMounted(() => {
-  chatMessages.value = [
-    {
-      role: 'assistant',
-      content:
-        'Привіт! Я допоможу розібратися з безпекою вашого сайту. ' +
-        'Запустіть швидку оцінку або повне сканування, і я поясню знахідки ' +
-        'та підкажу, що виправити першим.',
-    },
-  ]
+  chatMessages.value = greeting()
+  void restoreLatestChat()
   void loadStatus()
   void loadRuns()
 })

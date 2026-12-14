@@ -6,6 +6,7 @@ import type {
   CheckDetail,
   CheckSummary,
   EmailBreachResponse,
+  EngagementChatHistory,
   EngagementChatResponse,
   EngagementChatTurn,
   EngagementDetail,
@@ -127,16 +128,10 @@ export const api = {
       body: JSON.stringify({ username }),
     }),
   fileOptions: () => request<FileOptions>('/files/options'),
-  analyzeFile: (
-    file: File,
-    sendVirustotal: boolean,
-    sendTriage: boolean,
-    conversationId?: string,
-  ) => {
+  analyzeFile: (file: File, sendVirustotal: boolean, conversationId?: string) => {
     const form = new FormData()
     form.append('file', file)
     form.append('send_virustotal', String(sendVirustotal))
-    form.append('send_triage', String(sendTriage))
     if (conversationId) form.append('conversation_id', conversationId)
     return request<FileJob>('/files/analyze', { method: 'POST', body: form })
   },
@@ -177,11 +172,23 @@ export const api = {
     message: string,
     report: EngagementReport | LabReport | null,
     history: EngagementChatTurn[],
+    contextKey?: string,
   ) =>
     request<EngagementChatResponse>('/engagement/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, report, history }),
+      body: JSON.stringify({
+        message,
+        report,
+        history,
+        context_key: contextKey ?? null,
+      }),
     }),
+  engagementChatHistory: (contextKey?: string) =>
+    request<EngagementChatHistory>(
+      `/engagement/chat/history${
+        contextKey ? `?context_key=${encodeURIComponent(contextKey)}` : ''
+      }`,
+    ),
   listEngagementRuns: () => request<EngagementSummary[]>('/engagement/runs'),
   getEngagementRun: (id: string) => request<EngagementDetail>(`/engagement/runs/${id}`),
   deleteEngagementRun: (id: string) =>

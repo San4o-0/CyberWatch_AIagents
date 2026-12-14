@@ -297,6 +297,138 @@ async def test_chat_with_zap_style_report_uses_alerts(
     assert "parameterized queries" in body["reply"]
 
 
+async def test_chat_uses_model_with_session_id(
+    api_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.api import engagement as engagement_api
+
+    captured: dict[str, Any] = {}
+
+    async def fake_engagement_chat(
+        question: str,
+        context: dict[str, Any],
+        history: list[dict[str, Any]],
+        *,
+        session_id: str | None = None,
+    ) -> Any:
+        captured.update(question=question, context=context, history=history, session_id=session_id)
+        return SimpleNamespace(content="Я допомагаю аналізувати безпеку сайту.")
+
+    monkeypatch.setattr(engagement_api.model_client, "engagement_chat", fake_engagement_chat)
+    headers = await register(api_client, "eng-chat-model@example.com")
+    report = {
+        "mode": "lab",
+        "target": "https://example.com/",
+        "risk_level": "medium",
+        "findings": [
+            {
+                "id": "F-001",
+                "severity": "medium",
+                "title": "HSTS",
+                "fix": "Увімкніть Strict-Transport-Security.",
+            }
+        ],
+    }
+    response = await api_client.post(
+        "/engagement/chat",
+        headers=headers,
+        json={"message": "шо ти робиш", "report": report},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "model"
+    assert body["reply"] == "Я допомагаю аналізувати безпеку сайту."
+    assert captured["question"] == "шо ти робиш"
+    assert captured["context"]["target"] == "https://example.com/"
+    assert captured["session_id"] is not None
+    assert captured["session_id"].startswith("engagement-")
+
+
+async def test_chat_remembers_previous_answers_and_restores_history(
+    api_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.api import engagement as engagement_api
+
+    calls: list[dict[str, Any]] = []
+
+    async def fake_engagement_chat(
+        question: str,
+        context: dict[str, Any],
+        history: list[dict[str, Any]],
+        *,
+        session_id: str | None = None,
+    ) -> Any:
+        calls.append({"question": question, "history": [dict(item) for item in history]})
+        return SimpleNamespace(content=f"Відповідь на: {question}")
+
+    monkeypatch.setattr(engagement_api.model_client, "engagement_chat", fake_engagement_chat)
+    headers = await register(api_client, "eng-chat-memory@example.com")
+    report = {
+        "mode": "lab",
+        "engagement_id": "CW-CHAT-MEM",
+        "target": "https://example.com/",
+        "risk_level": "medium",
+        "findings": [
+            {
+                "id": "F-001",
+                "severity": "medium",
+                "title": "HSTS",
+                "fix": "Увімкніть Strict-Transport-Security.",
+            }
+        ],
+    }
+    key = "engagement:11111111-1111-1111-1111-111111111111"
+
+    first = await api_client.post(
+        "/engagement/chat",
+        headers=headers,
+        json={"message": "Що виправити першим?", "report": report, "context_key": key},
+    )
+    assert first.status_code == 200
+    assert first.json()["source"] == "model"
+    assert first.json()["context_key"] == key
+    assert calls[0]["history"] == []
+
+    # Even with empty client history, the server feeds the previous answer back to the model.
+    second = await api_client.post(
+        "/engagement/chat",
+        headers=headers,
+        json={
+            "message": "А що ти казав про HSTS?",
+            "report": report,
+            "history": [],
+            "context_key": key,
+        },
+    )
+    assert second.status_code == 200
+    assert calls[1]["history"] == [
+        {"role": "user", "content": "Що виправити першим?"},
+        {"role": "assistant", "content": "Відповідь на: Що виправити першим?"},
+    ]
+
+    history = await api_client.get(f"/engagement/chat/history?context_key={key}", headers=headers)
+    assert history.status_code == 200
+    messages = history.json()["messages"]
+    assert [item["role"] for item in messages] == ["user", "assistant", "user", "assistant"]
+    assert messages[1]["content"] == "Відповідь на: Що виправити першим?"
+    assert messages[3]["content"] == "Відповідь на: А що ти казав про HSTS?"
+
+    latest = await api_client.get("/engagement/chat/history", headers=headers)
+    assert latest.json()["context_key"] == key
+    assert latest.json()["messages"] == messages
+
+    # A different user cannot read this chat, even with the same context key.
+    stranger = await register(api_client, "eng-chat-memory-stranger@example.com")
+    other = await api_client.get(f"/engagement/chat/history?context_key={key}", headers=stranger)
+    assert other.status_code == 200
+    assert other.json()["messages"] == []
+
+
 async def test_full_run_persists_and_is_listed(
     api_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],

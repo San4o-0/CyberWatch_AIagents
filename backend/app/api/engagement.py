@@ -5,8 +5,9 @@ import logging
 import os
 import tempfile
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import ValidationError
@@ -16,6 +17,7 @@ from app.agent.model import model_client, to_plain_text
 from app.analysis.masking import hash_target
 from app.api.deps import CurrentUser, DbSession
 from app.config import settings
+from app.db.models import EngagementChatMessage as EngagementChatMessageRow
 from app.db.models import EngagementRun
 from app.engagement.agent import EngagementAgent
 from app.engagement.ledger import AuditLedger
@@ -26,6 +28,8 @@ from app.engagement.tools import BudgetExceeded, GuardedHttp, HttpError, Request
 from app.enums import RiskLevel, RunStatus, UserRole
 from app.observability.logging import trace_id_var
 from app.schemas.engagement import (
+    EngagementChatHistory,
+    EngagementChatMessage,
     EngagementChatRequest,
     EngagementChatResponse,
     EngagementDetail,
@@ -363,26 +367,147 @@ async def run_engagement(
     )
 
 
+def _chat_context_key(report: dict[str, Any] | None, requested: str | None) -> str:
+    if requested:
+        return requested
+    if isinstance(report, dict):
+        engagement_id = _short(report.get("engagement_id"), 80)
+        if engagement_id:
+            return f"engagement-id:{engagement_id}"
+        target = _short(report.get("target") or report.get("target_display"), 200)
+        mode = _short(report.get("mode"), 32) or ("zap" if report.get("alerts") else "posture")
+        if target:
+            return f"{mode}:{hash_target(target)[:32]}"
+    return "general"
+
+
+async def _stored_history(
+    session: DbSession, user_id: uuid.UUID, context_key: str, limit: int = 10
+) -> list[dict[str, str]]:
+    rows = await session.scalars(
+        select(EngagementChatMessageRow)
+        .where(
+            EngagementChatMessageRow.user_id == user_id,
+            EngagementChatMessageRow.context_key == context_key,
+        )
+        .order_by(
+            EngagementChatMessageRow.created_at.desc(),
+            EngagementChatMessageRow.id.desc(),
+        )
+        .limit(limit)
+    )
+    return [{"role": row.role, "content": row.content} for row in reversed(list(rows))]
+
+
+def _save_turn(
+    session: DbSession,
+    user_id: uuid.UUID,
+    context_key: str,
+    question: str,
+    reply: str,
+) -> None:
+    now = datetime.now(UTC)
+    session.add_all(
+        [
+            EngagementChatMessageRow(
+                user_id=user_id,
+                context_key=context_key,
+                role="user",
+                content=question,
+                created_at=now,
+            ),
+            EngagementChatMessageRow(
+                user_id=user_id,
+                context_key=context_key,
+                role="assistant",
+                content=reply,
+                created_at=now + timedelta(microseconds=1),
+            ),
+        ]
+    )
+
+
 @router.post("/chat")
 async def engagement_chat(
     payload: EngagementChatRequest,
     user: CurrentUser,
+    session: DbSession,
 ) -> EngagementChatResponse:
     context = _chat_context(payload.report)
-    history = [message.model_dump() for message in payload.history[-10:]]
+    context_key = _chat_context_key(payload.report, payload.context_key)
+    stored = await _stored_history(session, user.id, context_key)
+    history = stored or [message.model_dump() for message in payload.history[-10:]]
     turn = None
+    session_id = f"engagement-{hash_target(str(user.id))[:16]}"
     try:
         async with asyncio.timeout(20):
-            turn = await model_client.engagement_chat(payload.message, context, history)
+            turn = await model_client.engagement_chat(
+                payload.message,
+                context,
+                history,
+                session_id=session_id,
+            )
     except TimeoutError:
         turn = None
-    reply = to_plain_text(turn.content or "") if turn and turn.content else ""
-    if reply:
-        return EngagementChatResponse(reply=reply, source="model", trace_id=_trace_id())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Engagement chat model failed: %s", type(exc).__name__)
+        turn = None
+    model_reply = to_plain_text(turn.content or "") if turn and turn.content else ""
+    if model_reply:
+        reply = model_reply
+        source: Literal["model", "template"] = "model"
+    else:
+        reply = _template_reply(context)
+        source = "template"
+    _save_turn(session, user.id, context_key, payload.message, reply)
+    await session.commit()
     return EngagementChatResponse(
-        reply=_template_reply(context),
-        source="template",
+        reply=reply,
+        source=source,
         trace_id=_trace_id(),
+        context_key=context_key,
+    )
+
+
+@router.get("/chat/history")
+async def engagement_chat_history(
+    user: CurrentUser,
+    session: DbSession,
+    context_key: Annotated[str | None, Query(max_length=128, pattern=r"^[A-Za-z0-9:_-]+$")] = None,
+) -> EngagementChatHistory:
+    key = context_key
+    if key is None:
+        key = await session.scalar(
+            select(EngagementChatMessageRow.context_key)
+            .where(EngagementChatMessageRow.user_id == user.id)
+            .order_by(
+                EngagementChatMessageRow.created_at.desc(),
+                EngagementChatMessageRow.id.desc(),
+            )
+            .limit(1)
+        )
+    if key is None:
+        return EngagementChatHistory()
+    rows = await session.scalars(
+        select(EngagementChatMessageRow)
+        .where(
+            EngagementChatMessageRow.user_id == user.id,
+            EngagementChatMessageRow.context_key == key,
+        )
+        .order_by(
+            EngagementChatMessageRow.created_at.asc(),
+            EngagementChatMessageRow.id.asc(),
+        )
+    )
+    return EngagementChatHistory(
+        context_key=key,
+        messages=[
+            EngagementChatMessage(
+                role="assistant" if row.role == "assistant" else "user",
+                content=row.content,
+            )
+            for row in rows
+        ],
     )
 
 

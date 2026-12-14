@@ -59,9 +59,9 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cyberwatch}:${POSTGRES_PASSWORD:-cyberwatch}@postgres:5432/${POSTGRES_DB:-cyberwatch}
       MCP_ENV_FILE: /run/secrets/mcp_env
-      # Comma-separated subset of: virustotal,urlscan,hibp,domain,username,triage.
+      # Comma-separated subset of: virustotal,urlscan,hibp,domain,username.
       # Fewer servers = less RAM. The lite profile starts only the first four.
-      MCP_SERVERS: ${MCP_SERVERS:-virustotal,urlscan,hibp,domain,username,triage}
+      MCP_SERVERS: ${MCP_SERVERS:-virustotal,urlscan,hibp,domain,username}
       TMPDIR: /quarantine
       LAB_MODE: ${LAB_MODE:-false}
       LAB_TARGETS: ${LAB_TARGETS:-http://juice-shop:3000}

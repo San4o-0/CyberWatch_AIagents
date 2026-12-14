@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import pytest
@@ -12,9 +13,9 @@ PE = "4d5a90000300000004000000ffff0000"
 SHA = "b" * 64
 
 
-async def login(client: AsyncClient) -> dict[str, str]:
+async def login(client: AsyncClient, email: str = "files@example.com") -> dict[str, str]:
     response = await client.post(
-        "/auth/register", json={"email": "files@example.com", "password": "StrongPass123!"}
+        "/auth/register", json={"email": email, "password": "StrongPass123!"}
     )
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
@@ -77,3 +78,42 @@ async def test_invalid_payload_is_rejected(api_client: AsyncClient) -> None:
     )
     assert bad_hash.status_code == 422
     assert extra.status_code == 422
+
+
+async def test_foreign_conversation_is_rejected_before_virustotal_lookup(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub = use_hub(monkeypatch, {"vt_file_report": {"found": False, "sha256": SHA}})
+    owner = await login(api_client, "owner-files@example.com")
+    stranger = await login(api_client, "stranger-files@example.com")
+    foreign_chat = str(uuid.uuid4())
+
+    created = await api_client.post(
+        "/files/check",
+        json={
+            "sha256": SHA,
+            "file_name": "invoice.exe",
+            "size": 1024,
+            "magic": PE,
+            "conversation_id": foreign_chat,
+        },
+        headers=owner,
+    )
+    assert created.status_code == 200
+    hub.calls.clear()
+
+    rejected = await api_client.post(
+        "/files/check",
+        json={
+            "sha256": SHA,
+            "file_name": "stranger.exe",
+            "size": 1024,
+            "magic": PE,
+            "conversation_id": foreign_chat,
+        },
+        headers=stranger,
+    )
+    assert rejected.status_code == 404
+    assert hub.calls == []
+    history = (await api_client.get("/checks", headers=stranger)).json()
+    assert history == []

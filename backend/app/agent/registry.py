@@ -95,9 +95,6 @@ TOOL_TIMEOUTS_S: dict[str, float] = {
     "vt_file_report": 45,
     "vt_analysis": 45,
     "vt_upload_file": 960,
-    "triage_submit": 960,
-    "triage_status": 30,
-    "triage_report": 30,
     # Maigret stops itself after MAIGRET_HARD_TIMEOUT_S (20 s by default); leave it room.
     "username_search": 70,
 }
@@ -148,24 +145,6 @@ TOOLS: dict[str, ToolSpec] = {
             "virustotal",
             "Стан аналізу надісланого файлу у VirusTotal.",
             _ID_SCHEMA("analysis_id"),
-        ),
-        ToolSpec("triage_configured", "triage", "Чи налаштовано ключ Triage.", _EMPTY_SCHEMA),
-        ToolSpec(
-            "triage_submit",
-            "triage",
-            "Надсилає файл з карантину в пісочницю Triage. Побічний ефект: файл запускають "
-            "у VM Triage. Лише після згоди користувача.",
-            _QUARANTINE_FILE_SCHEMA,
-            side_effect=True,
-        ),
-        ToolSpec(
-            "triage_status", "triage", "Стан аналізу в пісочниці Triage.", _ID_SCHEMA("sample_id")
-        ),
-        ToolSpec(
-            "triage_report",
-            "triage",
-            "Підсумок поведінки файлу в пісочниці Triage.",
-            _ID_SCHEMA("sample_id"),
         ),
         ToolSpec(
             "vt_submit_url",

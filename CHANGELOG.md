@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Зовнішню пісочницю Triage (tria.ge) видалено: її API потребує окремого платного або
+  Researcher-доступу. Перевірка файлів працює локально в `analyzer` і через VirusTotal;
+  прибрано `triage-mcp`, галочку в UI, поле `file_jobs.triage` (міграція `0009_drop_triage`).
+
 ### Added
 
 - Сторінка **«Оцінка сайту»** (`/engagement`): scope-bound posture-огляд і повне

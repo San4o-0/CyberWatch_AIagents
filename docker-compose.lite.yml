@@ -17,7 +17,7 @@ services:
     mem_limit: 768m
     environment:
       # LITE_MCP_SERVERS avoids inheriting MCP_SERVERS from .env.
-      MCP_SERVERS: ${LITE_MCP_SERVERS:-virustotal,urlscan,hibp,domain,username,triage}
+      MCP_SERVERS: ${LITE_MCP_SERVERS:-virustotal,urlscan,hibp,domain,username}
       MAX_UPLOAD_MB: ${LITE_MAX_UPLOAD_MB:-150}
 
   analyzer:

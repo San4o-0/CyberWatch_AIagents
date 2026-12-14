@@ -36,8 +36,8 @@
 - аналіз тяжкості витоку: типи даних, дати, verified/sensitive, чи були паролі;
 - аналіз повідомлень: посилання, ознаки маніпуляції з дослівними цитатами;
 - перевірка файлів: SHA-256 без завантаження, глибока перевірка до 150 МБ в
-  ізольованому analyzer; надсилання самого файлу у VirusTotal і Triage — лише за
-  окремою згодою;
+  ізольованому analyzer (PE, архіви, скрипти); надсилання самого файлу у VirusTotal —
+  лише за окремою згодою;
 - детермінований `risk_score` + валідація пояснення ШІ + шаблонний fallback;
 - JWT-авторизація, історія, видалення, ізоляція користувачів;
 - пасивний security posture аудит сайту: HTTPS/TLS, security headers, cookies, CORS,
@@ -51,7 +51,7 @@
   користувачу (можна обмежити роллю `lab_operator` через `LAB_REQUIRE_OPERATOR_ROLE=true`),
   з явним підтвердженням дозволу власника системи й захистом від повторного запуску;
 - повторне завантаження того самого файлу повертає наявну перевірку замість другого
-  надсилання у VirusTotal/Triage;
+  надсилання у VirusTotal;
 - контрольований знімок даних (`DATA_SNAPSHOT_PATH`): відтворюване демо без мережі,
   «змінив факт → змінилась рекомендація», звіт позначено як оцінку за знімком;
 - бюджет часу на модель (13 с) з резервом на пояснення й шаблонним fallback;
@@ -66,7 +66,7 @@
 - **Backend:** Python 3.14.7 і `uv` (залежності зафіксовано в `uv.lock`), FastAPI,
   SQLAlchemy 2 (async), Alembic, MCP SDK, OpenAI API
 - **MCP-сервери (stdio):** `virustotal-mcp`, `urlscan-mcp`, `hibp-mcp`, `domain-mcp`,
-  `username-mcp` (Maigret), `triage-mcp`
+  `username-mcp` (Maigret)
 - **Analyzer:** окремий FastAPI-сервіс статичного аналізу файлів в ізольованій мережі
 - **Frontend:** Vue 3, Vite, TypeScript, Three.js (3D-щит на лендінгу)
 - **БД:** PostgreSQL 16
@@ -81,7 +81,7 @@
 cd CyberWatch_AIagents          # корінь репозиторію
 cp .env.example .env
 cp mcp.env.example mcp.env
-# заповніть безкоштовні ключі в mcp.env (VirusTotal, URLScan, Triage) — див. docs/KEYS.md
+# заповніть безкоштовні ключі VirusTotal і URLScan у mcp.env — див. docs/KEYS.md
 # за бажанням: OPENAI_API_KEY у .env
 docker compose up --build -d
 docker compose exec backend python -m app.seed
@@ -132,7 +132,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
 Усі потрібні ключі безкоштовні; де їх узяти і що працює без них — [docs/KEYS.md](docs/KEYS.md).
-Ключі VirusTotal, URLScan і Triage пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
+Ключі VirusTotal і URLScan пишуться лише в `mcp.env`: його читають тільки MCP-сервери.
 `.env` і `mcp.env` у Git не потрапляють. Без ключів застосунок працює в чесному режимі
 деградації: джерела позначаються як недоступні, звіт — `partial`.
 
@@ -201,9 +201,9 @@ OPENAI_MODEL=deepseek-v4.1-flash
   поштового сервісу, неіснуючий домен, немає MX.
 - **Файли** — спершу файл не залишає комп'ютер: браузер рахує SHA-256, VirusTotal шукає
   звіт за хешем, а код ловить подвійні розширення, замасковані програми, скрипти й макроси.
-  **Глибока перевірка** (до 150 МБ): ізольований контейнер без інтернету розпаковує архіви й
-  розбирає `.exe` без запуску; за окремою згодою файл надсилається у VirusTotal і в
-  пісочницю Triage, яка запускає його в ізольованій VM.
+  **Глибока перевірка** (до 150 МБ): ізольований контейнер без інтернету розпаковує архіви,
+  розбирає `.exe` й аналізує вміст скриптів без запуску; за окремою згодою файл надсилається
+  у VirusTotal. Сам сервер файли не запускає.
 - **Нікнейм** — пошук публічних акаунтів через Maigret; окремий ліміт і попередження
   про приватність.
 
@@ -399,7 +399,6 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
                                       │                                      hibp-mcp
                                       │                                      domain-mcp
                                       │                                      username-mcp
-                                      │                                      triage-mcp
                                       ├─ risk_score (код)
                                       ├─ explanation validator
                                       ├─ consent / pending_actions
@@ -453,7 +452,7 @@ frontend (nginx :8080) ──/api──> FastAPI backend :8000
 | GET | `/engagement/status`, `/engagement/runs`, `/engagement/runs/{id}` | Стан режиму та історія оглядів |
 | POST | `/breach/email` | Витоки пошти через HIBP/XposedOrNot, структурований звіт |
 | POST | `/files/check` | Перевірка файлу за SHA-256 у VirusTotal без завантаження файлу; необов'язковий `conversation_id` лишає результат у чаті (так само для `/files/analyze`) |
-| GET | `/files/options` | Доступність analyzer, VirusTotal і Triage, ліміт розміру |
+| GET | `/files/options` | Доступність analyzer і VirusTotal, ліміт розміру |
 | POST | `/files/analyze` | Завантаження до 150 МБ, статичний аналіз, опційний submit за згодою; той самий файл протягом години → наявний job (`reused: true`) |
 | GET | `/files/jobs/{id}` | Стан фонового файлового job і результат |
 | POST | `/username/check` | Публічні акаунти за нікнеймом через Maigret |
@@ -529,9 +528,9 @@ Live-прогін 1.2.0 з `gpt-4o-mini-2024-07-18` пройшов усі гей
 | Що показано в «Кампусі» | Що реалізовано в CyberWatch | Чим доведено |
 |---|---|---|
 | Відповіді з перевіреними цитатами документів (RAG) | RAG не потрібен: джерело — структуровані API, а не тексти. Натомість валідатор пояснення: кожен пункт має посилатися на наявний `signal_id`, цитати з повідомлення — дослівні, числа звіряються з даними; інакше — шаблонний звіт | [explanation.py](backend/app/agent/explanation.py), `tests/unit/test_explanation.py` |
-| Один сервер MCP з інструментами | 6 власних stdio-серверів (VirusTotal, URLScan, HIBP/XposedOrNot, RDAP/DNS, Maigret, Triage). Ключі живуть лише в процесах MCP, є спільний контракт помилок і ліміт частоти | [backend/mcp_servers](backend/mcp_servers), `tests/mcp_live/test_servers_boot.py` (кожен сервер відкриває рівно інструменти з реєстру) |
+| Один сервер MCP з інструментами | 5 власних stdio-серверів (VirusTotal, URLScan, HIBP/XposedOrNot, RDAP/DNS, Maigret). Ключі живуть лише в процесах MCP, є спільний контракт помилок і ліміт частоти | [backend/mcp_servers](backend/mcp_servers), `tests/mcp_live/test_servers_boot.py` (кожен сервер відкриває рівно інструменти з реєстру) |
 | Обмежений цикл агента | Цикл з лімітами кроків, викликів, часу й вартості. Код сам добирає пропущені перевірки, тож модель не може «забути» джерело. Бюджет часу моделі — 13 с з резервом на пояснення | [loop.py](backend/app/agent/loop.py), `tests/integration/test_agent_budget.py` |
-| Пауза перед записом і підтвердження | Згода з fingerprint і TTL перед кожним зовнішнім скануванням; окрема згода на VirusTotal/Triage для файлу; підтвердження дозволу власника перед активним сканом | `test_agent_model.py`, `test_file_jobs.py`, `test_lab.py` |
+| Пауза перед записом і підтвердження | Згода з fingerprint і TTL перед кожним зовнішнім скануванням; окрема згода на VirusTotal для файлу; підтвердження дозволу власника перед активним сканом | `test_agent_model.py`, `test_file_jobs.py`, `test_lab.py` |
 | Опційна роль для активного скану | За замовчуванням скан ZAP може запустити будь-який авторизований користувач; `LAB_REQUIRE_OPERATOR_ROLE=true` повертає обмеження роллю `lab_operator` з `403` і масковим слідом `permission_denied` | [api/lab.py](backend/app/api/lab.py), `test_lab.py::test_regular_user_cannot_start_active_scan_when_operator_role_required` |
 | Захист від повтору після збою | Повторне підтвердження повертає збережений результат; той самий файл не надсилається двічі; другий скан тієї самої адреси — `409` | `test_file_jobs.py::test_same_file_is_not_submitted_twice`, `test_lab.py::test_same_scan_cannot_run_twice` |
 | Записані відповіді для контрольованих показів | Контрольований знімок `data/snapshot` з датою: вік домену рахується від дати знімка, кеш вимкнено, відсутній запис дає `unknown`. Зміна одного факту змінює вердикт без перезапуску | [data/README.md](data/README.md), `tests/integration/test_snapshot.py` |
@@ -543,7 +542,6 @@ Live-прогін 1.2.0 з `gpt-4o-mini-2024-07-18` пройшов усі гей
 - детермінований `risk_score`, який модель не може змінити;
 - SSRF-захист;
 - статичний аналіз файлів в ізольованому контейнері без мережі й root;
-- хмарна пісочниця Triage за згодою;
 - пасивний аудит сайту;
 - lab-режим ZAP + Juice Shop;
 - вхід через GitHub і Google.
@@ -557,11 +555,11 @@ Live-прогін 1.2.0 з `gpt-4o-mini-2024-07-18` пройшов усі гей
 |---|---|---|---|
 | Backend API | `501` на всіх маршрутах | JWT, чат, історія, аудит, lab, файли, нікнейм | `backend/app/api`, `backend/tests/integration` |
 | Аналіз | Заглушки | URL, домен, пошта, повідомлення, файли, risk score | `backend/app/analysis`, `backend/tests/unit` |
-| MCP | 9 інструментів-заглушок | 6 stdio-серверів: VT, URLScan, HIBP, domain, username, Triage | `backend/mcp_servers`, `backend/tests/mcp_live` |
+| MCP | 9 інструментів-заглушок | 5 stdio-серверів: VT, URLScan, HIBP, domain, username | `backend/mcp_servers`, `backend/tests/mcp_live` |
 | Агент | Порожній `AgentRunner` | Гібридний цикл, consent, ліміти, fallback | `backend/app/agent`, ADR-0005 |
 | UI | 5 порожніх компонентів | Повний Vue 3 UI: чат, аудит, сканер, історія, поради, вхід | `frontend/src` |
 | Аудит і lab | Не було | Пасивний аудит сайту + ізольований ZAP lab | `backend/app/audit`, `backend/app/lab` |
-| Файли | Не було | SHA-256, deep check до 150 МБ, analyzer, VT/Triage за згодою | `backend/app/services/file_jobs.py`, `analyzer/` |
+| Файли | Не було | SHA-256, deep check до 150 МБ, analyzer, VT за згодою | `backend/app/services/file_jobs.py`, `analyzer/` |
 | Якість | Не було evals | Офлайн-eval-гейт, тести, CI, release manifest | `evals/`, `.github/workflows/ci.yml` |
 
 Детальний звіт про виконану роботу: [docs/WORK-REPORT.md](docs/WORK-REPORT.md).

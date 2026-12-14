@@ -5,7 +5,7 @@
 - **Репозиторій:** `San4o-0/CyberWatch_AIagents`
 - **Стан:** MVP M1–M10 реалізовано; офлайн-тести й eval-гейт проходять.
 - **Примітка:** це історичний звіт станом на 2026-12-04. Актуальні зміни після нього
-  (нікнейми, глибока перевірка файлів, analyzer, Triage, live-eval) — у
+  (нікнейми, глибока перевірка файлів, analyzer, live-eval) — у
   [README](../README.md), [CHANGELOG](../CHANGELOG.md) і [RELEASE-NOTES](RELEASE-NOTES.md).
 
 ---
@@ -91,7 +91,6 @@ risk_score, untrusted-тексти.
 | `hibp-mcp` | `hibp_breaches` |
 | `domain-mcp` | `domain_rdap`, `domain_dns`, `domain_txt` |
 | `username-mcp` | `username_search` |
-| `triage-mcp` | `triage_submit`, `triage_status`, `triage_report` |
 
 Спільні вимоги:
 
