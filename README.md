@@ -10,7 +10,7 @@
 
 Повне технічне завдання: [docs/CyberWatch_TZ.pdf](docs/CyberWatch_TZ.pdf).
 Демо-сценарії: [docs/DEMO.md](docs/DEMO.md). Рішення: [docs/adr](docs/adr).
-Конспект до захисту простими словами (план на 7 хвилин, питання й відповіді):
+Коротко про проєкт для захисту, простими словами:
 [docs/DEFENSE.md](docs/DEFENSE.md).
 Карта доказів для фінального проєкту (критерій → тест, сценарій, результат):
 [EVIDENCE.md](EVIDENCE.md). Дані й контрольований знімок: [data/README.md](data/README.md).
