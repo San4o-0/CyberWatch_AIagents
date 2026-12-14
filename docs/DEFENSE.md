@@ -28,7 +28,7 @@ CyberWatch — наш із Миколою фінальний проєкт. Це 
 
 Для безпеки під звичайним користувачем пробуємо запустити повне сканування на сторінці «Оцінка сайту» й отримуємо відмову: це дозволено лише оператору. Для збою зупиняємо базу командою `docker compose stop postgres`: перевірка працює далі й попереджає, що результат не збережено. Наостанок показуємо заздалегідь зроблений скан ZAP, який знайшов SQL-ін'єкцію.
 
-Перед захистом запускаємо `docker compose --profile lab up -d` і `docker compose exec backend python -m app.seed`. У `.env` мають стояти `LAB_MODE=true` і `LAB_REQUIRE_OPERATOR_ROLE=true`. Акаунти: `demo@cyberwatch.com` і `operator@cyberwatch.com`, пароль `CyberWatch2026!`. Скан ZAP триває близько 2,5 хв, тому його краще запустити заздалегідь.
+Перед захистом запускаємо `docker compose --profile lab up -d` і `docker compose exec backend python -m app.seed`. У `.env` мають стояти `LAB_MODE=true`, `LAB_REQUIRE_OPERATOR_ROLE=true` і `ENGAGEMENT_ENABLED=true` (без останнього сторінка «Оцінка сайту» вимкнена). Акаунти: `demo@cyberwatch.com` і `operator@cyberwatch.com`, пароль `CyberWatch2026!`. Скан ZAP триває близько 2,5 хв, тому його краще запустити заздалегідь. Безкоштовний VirusTotal дає лише 4 запити на хвилину, тож файл одразу після перевірок посилань може чекати до хвилини; між ними краще показати витоки пошти або нікнейм.
 
 ## Якщо спитають
 
