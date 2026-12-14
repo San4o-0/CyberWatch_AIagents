@@ -18,7 +18,9 @@ from app.engagement.tools import GuardedHttp
 from app.enums import RiskLevel
 from app.schemas.audit import AuditCheck
 
-NOW = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+# Relative to the real clock: the CLI checks the RoE window against the current time, so a
+# fixed date here would make the out-of-scope test fail with «RoE has expired» a day later.
+NOW = datetime.now(UTC).replace(microsecond=0)
 
 
 def make_roe(targets: list[str], *, mode: str = "lab") -> RulesOfEngagement:
