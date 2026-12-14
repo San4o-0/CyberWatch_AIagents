@@ -7,7 +7,8 @@ CUE_LABELS: dict[str, str] = {
     "urgency": "штучна терміновість",
     "threat": "погроза блокуванням або втратою",
     "authority": "посилання на авторитет",
-    "payment": "вимога оплати або переказу",
+    # The rule also fires on a bare «картку»/«рахунок», so the label names a mention, not a demand.
+    "payment": "згадка картки, рахунку, оплати чи переказу",
     "credentials": "запит пароля чи коду",
     "prize": "обіцянка виграшу чи компенсації",
     "secrecy": "вимога зберегти таємницю",
