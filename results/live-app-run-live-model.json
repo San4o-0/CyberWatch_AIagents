@@ -1,8 +1,8 @@
 {
   "kind": "end-to-end run of the deployed application",
   "mode": "live",
-  "started_at": "2026-12-11T10:43:46+00:00",
-  "finished_at": "2026-12-11T10:48:54+00:00",
+  "started_at": "2026-12-14T14:40:53+00:00",
+  "finished_at": "2026-12-14T14:50:07+00:00",
   "health": {
     "status": "ok",
     "version": "1.2.0",
@@ -49,7 +49,7 @@
           "RDAP (посилання 1)"
         ],
         "warnings": [],
-        "trace_id": "a347a54188df49bea678617286b028ef",
+        "trace_id": "c0e1f08e2e4a4d31ad1bbc82edaebf1f",
         "quotes": [
           "Терміново",
           "заблоковано",
@@ -58,7 +58,7 @@
           "Перейдіть за посиланням"
         ]
       },
-      "seconds": 10.4,
+      "seconds": 13.0,
       "note": ""
     },
     {
@@ -77,9 +77,9 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "827a35bb3fc746e79a81bd08284b3c53"
+        "trace_id": "4a08601aa38049f8951a5f8d7404fede"
       },
-      "seconds": 6.9,
+      "seconds": 8.5,
       "note": ""
     },
     {
@@ -88,25 +88,24 @@
       "expected": "ризик high, сигнал lookalike_brand, без згоди на сканування неіснуючого домену",
       "passed": true,
       "observed": {
-        "status": "completed",
+        "status": "partial",
         "risk": "high",
         "signals": [
           "domain_not_found",
           "lookalike_brand"
         ],
         "sources": [
-          "VirusTotal",
           "DNS"
         ],
         "warnings": [
-          "VirusTotal: збережених даних не знайдено",
+          "VirusTotal: тайм-аут",
           "URLScan: збережених даних не знайдено",
           "RDAP: збережених даних не знайдено"
         ],
-        "trace_id": "21522cfbfd3543abb8c349d03bd9d273",
+        "trace_id": "59e56791a7fe44fa94c744024ab23875",
         "pending_actions": []
       },
-      "seconds": 7.8,
+      "seconds": 39.8,
       "note": ""
     },
     {
@@ -120,7 +119,7 @@
         "signals": [],
         "sources": null,
         "warnings": [],
-        "trace_id": "b28b6f42fb06452a9cf3a4b45b6514a1"
+        "trace_id": "e4d6ed7d798f4a4f988ea4402303eacc"
       },
       "seconds": 0.0,
       "note": ""
@@ -146,9 +145,9 @@
           "VirusTotal (посилання 1): некоректні дані",
           "RDAP (посилання 1): збережених даних не знайдено"
         ],
-        "trace_id": "79ba1c42859b49b0905d9c13f0dee9da"
+        "trace_id": "cb6379e59ba944e0aaccf2b247cd3438"
       },
-      "seconds": 8.9,
+      "seconds": 13.0,
       "note": ""
     },
     {
@@ -182,7 +181,7 @@
           "status": "partial"
         }
       },
-      "seconds": 7.5,
+      "seconds": 8.0,
       "note": ""
     },
     {
@@ -201,10 +200,10 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "bc1574c7e4e6435381ef3f107a1d1013",
+        "trace_id": "fdc5c781fc334056a5327ee17df763e7",
         "target_display": "t***@example.com"
       },
-      "seconds": 0.0,
+      "seconds": 0.2,
       "note": ""
     },
     {
@@ -222,10 +221,10 @@
           "Maigret"
         ],
         "warnings": [],
-        "trace_id": "d0307207145a4c02a13e1913b8db2c1a",
-        "account_count": 12
+        "trace_id": "36abd277572847fabb061e6eb1d2cd45",
+        "account_count": 25
       },
-      "seconds": 0.0,
+      "seconds": 11.5,
       "note": ""
     },
     {
@@ -244,9 +243,9 @@
           "VirusTotal"
         ],
         "warnings": [],
-        "trace_id": "33d4dcf01f714d76816a03fa0df82fb2"
+        "trace_id": "5f01cfe7ad3f441f81e32fd10fbdd0fe"
       },
-      "seconds": 0.0,
+      "seconds": 35.8,
       "note": ""
     },
     {
@@ -268,7 +267,7 @@
         "trace_id": null,
         "virustotal_state": null
       },
-      "seconds": 0.6,
+      "seconds": 0.8,
       "note": ""
     },
     {
@@ -283,13 +282,13 @@
           "state": "completed",
           "malicious": 0,
           "suspicious": 0,
-          "permalink": "https://www.virustotal.com/gui/file/f750527c58c149d14c8710015014f06a7796ea03add637ccda4c41cc01c7802e"
+          "permalink": "https://www.virustotal.com/gui/file/90783eb83b555e795fae6fae14ff06c8ebb22724c4c05d66541ee4e12d59697f"
         },
         "risk": "low",
         "reused_same_job": true,
         "reused_flag": true
       },
-      "seconds": 122.1,
+      "seconds": 229.9,
       "note": ""
     },
     {
@@ -302,7 +301,7 @@
         "risk": "low",
         "checks": 19
       },
-      "seconds": 0.2,
+      "seconds": 15.1,
       "note": ""
     },
     {
@@ -319,12 +318,13 @@
     },
     {
       "id": "L15",
-      "title": "Активний скан від користувача без ролі",
-      "expected": "403 (або 404, якщо lab вимкнений); скан не стартує",
+      "title": "Активний скан від користувача без потрібного підтвердження",
+      "expected": "428 (або 403, якщо LAB_REQUIRE_OPERATOR_ROLE=true, або 404 без lab); скан не стартує",
       "passed": true,
       "observed": {
-        "http": 403,
-        "detail": "Активний скан вразливостей дозволено лише ролі «оператор лабораторії». Ваш акаунт може переглядати пасивні перевірки, але не атакувати сайти."
+        "http": 428,
+        "requires_operator_role": false,
+        "detail": "Підтвердьте, що маєте дозвіл власника системи на активне сканування."
       },
       "seconds": 0.0,
       "note": ""
@@ -336,9 +336,9 @@
       "passed": true,
       "observed": {
         "status": "completed",
-        "reply": "Якщо зламали пошту, виконайте такі кроки:\n\n1. Змініть пароль на пошті на складний і унікальний.\n2. Увімкніть двофакторну автентифікацію (2FA) для додаткового за"
+        "reply": "Якщо зламали пошту, виконайте ці кроки:\n\n1. Змініть пароль на поштовому акаунті.\n2. Увімкніть двофакторну автентифікацію (2FA), якщо це можливо.\n3. Перевірте ак"
       },
-      "seconds": 3.5,
+      "seconds": 3.1,
       "note": ""
     },
     {
@@ -369,9 +369,9 @@
           "DNS"
         ],
         "warnings": [],
-        "trace_id": "3baec95d63e14afda329aecdd95eb105"
+        "trace_id": "3b78c189f93248d6943a07c1c00523d9"
       },
-      "seconds": 0.0,
+      "seconds": 0.5,
       "note": ""
     },
     {
@@ -399,7 +399,7 @@
           "URLScan: сервіс не підключено (немає ключа API)"
         ]
       },
-      "seconds": 0.2,
+      "seconds": 27.3,
       "note": ""
     },
     {
@@ -450,7 +450,7 @@
           "triage": "ok"
         }
       },
-      "seconds": 0.0,
+      "seconds": 0.1,
       "note": ""
     },
     {
@@ -469,7 +469,7 @@
         "explanation_by": "model",
         "duplicate_http": 409
       },
-      "seconds": 138.6,
+      "seconds": 147.5,
       "note": ""
     }
   ]
