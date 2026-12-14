@@ -5,7 +5,8 @@ import { api, errorMessage } from '../api/client'
 import type { FileJob, FileOptions } from '../api/types'
 import ReportCard from './ReportCard.vue'
 
-const props = defineProps<{ file: File }>()
+// conversationId: the chat the file was dropped into, so the deep result stays there too.
+const props = defineProps<{ file: File; conversationId?: string | null }>()
 
 const POLL_MS = 10_000
 const MAX_POLL_MS = 25 * 60 * 1000
@@ -71,7 +72,12 @@ async function start(): Promise<void> {
   job.value = null
   stopPolling()
   try {
-    job.value = await api.analyzeFile(props.file, sendVirustotal.value, sendTriage.value)
+    job.value = await api.analyzeFile(
+      props.file,
+      sendVirustotal.value,
+      sendTriage.value,
+      props.conversationId ?? undefined,
+    )
     startedAt = Date.now()
     schedulePoll()
   } catch (caught) {

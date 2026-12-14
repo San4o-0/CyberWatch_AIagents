@@ -1,14 +1,27 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
-import { api, errorMessage } from '../api/client'
-import type { ChatResponse, PendingAction, Report, RunStatus, ScanResult } from '../api/types'
+import { ApiError, api, errorMessage } from '../api/client'
+import type {
+  AuditReport,
+  ChatResponse,
+  LabReport,
+  PendingAction,
+  Report,
+  RiskLevel,
+  RunStatus,
+  ScanResult,
+} from '../api/types'
+import AuditReportCard from '../components/AuditReportCard.vue'
 import BreachCard from '../components/BreachCard.vue'
 import ConsentCard from '../components/ConsentCard.vue'
+import FileDeepCheck from '../components/FileDeepCheck.vue'
+import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
 import ScanResultCard from '../components/ScanResult.vue'
 import UsernameCard from '../components/UsernameCard.vue'
+import { fingerprintFile } from '../fileFingerprint'
 
 interface ChatMessage {
   id: number
@@ -16,10 +29,15 @@ interface ChatMessage {
   text: string
   time: string
   report?: Report
+  auditReport?: AuditReport
+  labReport?: LabReport
   warnings?: string[]
   scan?: ScanResult
   status?: RunStatus
   target?: string
+  // A file dropped into the chat: kept for the optional deep check in the report panel.
+  file?: File
+  sha256?: string
 }
 
 const examples = [
@@ -48,17 +66,40 @@ const examples = [
     icon: '?',
     text: 'Я ввів пароль на підозрілому сайті, що робити?',
   },
+  {
+    label: 'Аудит сайту',
+    icon: '⌂',
+    text: 'Зроби аудит сайту https://example.com',
+  },
+  {
+    label: 'Повне сканування',
+    icon: '⚡',
+    text: 'Запусти повне сканування http://juice-shop:3000',
+  },
 ]
 
-const progressStages = [
+const chatStages = [
   'Аналізую запит…',
   'Перевіряю домен і посилання…',
   'Читаю дані зовнішніх сервісів…',
   'Формую звіт і поради…',
 ]
+const fileStages = [
+  'Рахую SHA-256 у браузері…',
+  'Визначаю справжній тип файлу…',
+  'Перевіряю хеш у VirusTotal…',
+  'Формую звіт…',
+]
+const labStages = [
+  'Запускаю ZAP…',
+  'Павук обходить сторінки сайту…',
+  'Активний скан: SQL-ін’єкції, XSS, обхід шляхів…',
+  'Групую знахідки й готую пояснення…',
+]
+const CHAT_HINT = 'Зазвичай це займає до 15 секунд, зі скануванням — до 90.'
 
 const greeting =
-  'Вітаю! Надішліть посилання, домен, адресу пошти, нікнейм або текст підозрілого повідомлення. Я перевірю доступні джерела й поясню результат простими словами.'
+  'Вітаю! Надішліть посилання, домен, адресу пошти, нікнейм, текст підозрілого повідомлення або перетягніть сюди файл. Можу зробити аудит сайту («аудит https://…») чи запропонувати повне сканування вразливостей. Усе перевірю в доступних джерелах і поясню простими словами.'
 
 let nextId = 1
 let progressTimer: ReturnType<typeof setInterval> | undefined
@@ -76,6 +117,15 @@ const listRef = ref<HTMLElement | null>(null)
 const activeMessage = ref<ChatMessage | null>(null)
 const reportOpen = ref(false)
 const isNarrow = ref(false)
+const progressStages = ref<string[]>(chatStages)
+const progressHint = ref(CHAT_HINT)
+const labOffer = ref<{ target: string } | null>(null)
+const labConsent = ref(false)
+const labBusy = ref(false)
+const dragOver = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+const composerRef = ref<HTMLTextAreaElement | null>(null)
+let dragDepth = 0
 
 const hasUserMessage = computed(() => messages.value.some((message) => message.role === 'user'))
 const hasActiveReport = computed(() => activeMessage.value !== null)
@@ -96,11 +146,13 @@ function scrollToBottom(): void {
   if (element) element.scrollTop = element.scrollHeight
 }
 
-function startProgress(): void {
+function startProgress(stages = chatStages, stepMs = 3000, hint = CHAT_HINT): void {
+  progressStages.value = stages
+  progressHint.value = hint
   progressStage.value = 0
   progressTimer = setInterval(() => {
-    progressStage.value = Math.min(progressStage.value + 1, progressStages.length - 1)
-  }, 3000)
+    progressStage.value = Math.min(progressStage.value + 1, stages.length - 1)
+  }, stepMs)
 }
 
 function stopProgress(): void {
@@ -117,22 +169,215 @@ function closeReport(): void {
   reportOpen.value = false
 }
 
+function hasReport(message: ChatMessage): boolean {
+  return Boolean(message.report || message.auditReport || message.labReport || message.scan)
+}
+
+function previewRisk(message: ChatMessage): RiskLevel | null {
+  return (
+    message.report?.risk_level ??
+    message.auditReport?.risk_level ??
+    message.labReport?.risk_level ??
+    null
+  )
+}
+
+function previewTitle(message: ChatMessage): string {
+  if (message.report) return message.report.summary
+  if (message.auditReport) return message.auditReport.summary
+  if (message.labReport) return message.labReport.summary
+  return 'Результат URLScan'
+}
+
+function previewMeta(message: ChatMessage): string {
+  if (message.report) {
+    return `${message.report.findings.length} знахідок · ${message.report.sources.join(', ')}`
+  }
+  if (message.auditReport) {
+    const failed = message.auditReport.checks.filter((check) => check.status === 'fail').length
+    return `${message.auditReport.checks.length} перевірок, проблем: ${failed} · ${message.auditReport.sources.join(', ')}`
+  }
+  if (message.labReport) {
+    const total = message.labReport.total_alerts ?? message.labReport.alerts.length
+    return `${total} сповіщень, типів: ${message.labReport.alerts.length} · ZAP`
+  }
+  return ''
+}
+
+function showReport(message: ChatMessage): void {
+  if (!hasReport(message)) return
+  activeMessage.value = message
+  reportOpen.value = !isNarrow.value
+}
+
 function applyResponse(response: ChatResponse): void {
   conversationId.value = response.conversation_id
   pendingActions.value = response.pending_actions
+  labOffer.value = response.lab_offer ?? null
+  labConsent.value = false
   const message = addMessage({
     role: 'assistant',
     text: response.reply,
     report: response.report ?? undefined,
+    auditReport: response.audit_report ?? undefined,
     warnings: response.warnings,
     scan: response.scan_result ?? undefined,
     status: response.status,
     target: response.target_display ?? undefined,
   })
-  if (message.report || message.scan) {
-    activeMessage.value = message
-    reportOpen.value = !isNarrow.value
+  showReport(message)
+}
+
+function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  // http:// on a LAN address has no crypto.randomUUID; a v4 id from Math.random is enough
+  // here, because the server only uses it to tell chats of the same user apart.
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16)
+    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16)
+  })
+}
+
+// A file or a scan can open a chat before any text message, so the browser names the chat
+// and the server creates it under that id.
+function ensureConversationId(): string {
+  if (!conversationId.value) conversationId.value = newId()
+  return conversationId.value
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`
+}
+
+async function handleFile(file: File): Promise<void> {
+  if (loading.value) return
+  error.value = ''
+  pendingActions.value = []
+  labOffer.value = null
+  addMessage({ role: 'user', text: `Файл: ${file.name} (${formatSize(file.size)})` })
+  loading.value = true
+  startProgress(
+    fileStages,
+    2500,
+    'Файл не залишає ваш комп’ютер: у VirusTotal іде лише його SHA-256.',
+  )
+  try {
+    const { sha256, magic } = await fingerprintFile(file)
+    progressStage.value = 2
+    const response = await api.checkFile(
+      { sha256, file_name: file.name, size: file.size, magic },
+      ensureConversationId(),
+    )
+    const message = addMessage({
+      role: 'assistant',
+      text: response.warnings.length
+        ? 'Файл перевірено за хешем; частина джерел була недоступна.'
+        : 'Файл перевірено за хешем.',
+      report: response.report,
+      warnings: response.warnings,
+      status: response.status,
+      target: response.target_display,
+      file,
+      sha256: response.sha256,
+    })
+    showReport(message)
+  } catch (caught) {
+    error.value = errorMessage(caught)
+  } finally {
+    loading.value = false
+    stopProgress()
   }
+}
+
+function openFilePicker(): void {
+  fileInput.value?.click()
+}
+
+function pickFile(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) void handleFile(file)
+}
+
+function onDragEnter(): void {
+  dragDepth += 1
+  dragOver.value = true
+}
+
+function onDragLeave(): void {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragOver.value = false
+}
+
+function dropFile(event: DragEvent): void {
+  dragDepth = 0
+  dragOver.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (file) void handleFile(file)
+}
+
+function pasteFile(event: ClipboardEvent): void {
+  const file = event.clipboardData?.files?.[0]
+  if (!file) return
+  event.preventDefault()
+  void handleFile(file)
+}
+
+function insertPrompt(text: string): void {
+  input.value = text
+  void nextTick(() => {
+    const element = composerRef.value
+    if (!element) return
+    element.focus()
+    element.setSelectionRange(element.value.length, element.value.length)
+  })
+}
+
+async function runLabScan(): Promise<void> {
+  const offer = labOffer.value
+  if (!offer || !labConsent.value || labBusy.value || loading.value) return
+  labBusy.value = true
+  loading.value = true
+  error.value = ''
+  startProgress(
+    labStages,
+    40_000,
+    'Активний скан триває 2–4 хвилини. Залиште вкладку відкритою.',
+  )
+  try {
+    const response = await api.labScan(offer.target, true, ensureConversationId())
+    labOffer.value = null
+    const report = response.report ?? undefined
+    const message = addMessage({
+      role: 'assistant',
+      text: report?.explanation || report?.summary || 'Сканування завершено.',
+      labReport: report,
+      warnings: response.warnings,
+      status: response.status,
+      target: response.target_display,
+    })
+    showReport(message)
+  } catch (caught) {
+    labOffer.value = null
+    const refused = caught instanceof ApiError && (caught.status === 403 || caught.status === 428)
+    addMessage({
+      role: 'assistant',
+      text: errorMessage(caught),
+      status: refused ? 'refused' : 'failed',
+    })
+  } finally {
+    labBusy.value = false
+    loading.value = false
+    stopProgress()
+  }
+}
+
+function declineLabOffer(): void {
+  labOffer.value = null
+  addMessage({ role: 'assistant', text: 'Добре, сканування не запускаю.' })
 }
 
 async function send(text?: string): Promise<void> {
@@ -201,6 +446,10 @@ function resetChat(): void {
   pendingActions.value = []
   activeMessage.value = null
   reportOpen.value = false
+  labOffer.value = null
+  labConsent.value = false
+  dragOver.value = false
+  dragDepth = 0
   error.value = ''
   input.value = ''
   addMessage({ role: 'assistant', text: greeting })
@@ -246,20 +495,34 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="chat-page">
+  <section
+    class="chat-page"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="dropFile"
+  >
+    <div v-if="dragOver" class="drop-overlay" aria-hidden="true">
+      <strong>Відпустіть файл, щоб перевірити</strong>
+      <span>Файл не залишає ваш комп’ютер: у VirusTotal іде лише його SHA-256.</span>
+    </div>
+
     <header v-if="!hasUserMessage" class="chat-hero">
       <div class="chat-hero-copy">
         <p class="eyebrow">Перевірка кіберзагроз</p>
         <h1>Чим можу допомогти?</h1>
         <p class="muted">
-          Посилання, сайт, домен, пошта у витоках, нікнейм або підозріле повідомлення.
-          Нове сканування — лише після вашої згоди.
+          Посилання, сайт, домен, пошта у витоках, нікнейм, підозріле повідомлення або файл.
+          Аудит і повне сканування сайту — теж звідси. Нове сканування — лише після вашої
+          згоди.
         </p>
         <div class="hero-tags">
           <span class="hero-tag">URL і домени</span>
           <span class="hero-tag">Витоки пошти</span>
           <span class="hero-tag">Публічні акаунти</span>
           <span class="hero-tag">Фішинг у повідомленнях</span>
+          <span class="hero-tag">Файли</span>
+          <span class="hero-tag">Аудит сайту</span>
           <span class="hero-tag">Повне сканування</span>
         </div>
         <div class="hero-actions">
@@ -309,6 +572,23 @@ onUnmounted(() => {
         <strong>Перевірити нікнейм</strong>
         <span>Публічні профілі на популярних сайтах і цифровий слід.</span>
         <span class="start-arrow">Знайти акаунти →</span>
+      </button>
+      <button class="start-card" type="button" :disabled="loading" @click="openFilePicker">
+        <span class="start-icon" aria-hidden="true">+</span>
+        <strong>Перевірити файл</strong>
+        <span>Чи не програма під виглядом документа і чи відомий файл антивірусам.</span>
+        <span class="start-arrow">Вибрати файл →</span>
+      </button>
+      <button
+        class="start-card"
+        type="button"
+        :disabled="loading"
+        @click="insertPrompt('Зроби аудит сайту https://')"
+      >
+        <span class="start-icon" aria-hidden="true">⌂</span>
+        <strong>Аудит сайту</strong>
+        <span>Заголовки безпеки, HTTPS, DNS і приватність — без атак.</span>
+        <span class="start-arrow">Почати аудит →</span>
       </button>
       <RouterLink class="start-card" to="/tips">
         <span class="start-icon" aria-hidden="true">✦</span>
@@ -369,14 +649,15 @@ onUnmounted(() => {
               </details>
             </div>
 
-            <div v-if="message.report || message.scan" class="report-preview no-print">
-              <RiskBadge v-if="message.report" :level="message.report.risk_level" compact />
+            <div v-if="hasReport(message)" class="report-preview no-print">
+              <RiskBadge
+                v-if="previewRisk(message)"
+                :level="previewRisk(message) ?? 'unknown'"
+                compact
+              />
               <div class="report-preview-copy">
-                <strong v-if="message.report">{{ message.report.summary }}</strong>
-                <span v-if="message.report" class="muted small">
-                  {{ message.report.findings.length }} знахідок · {{ message.report.sources.join(', ') }}
-                </span>
-                <strong v-else>Результат URLScan</strong>
+                <strong>{{ previewTitle(message) }}</strong>
+                <span v-if="previewMeta(message)" class="muted small">{{ previewMeta(message) }}</span>
               </div>
               <button class="link-button" type="button" @click="openReport(message)">
                 Відкрити звіт →
@@ -394,7 +675,7 @@ onUnmounted(() => {
                 <div class="progress-track">
                   <span :style="{ width: `${(progressStage + 1) * 25}%` }"></span>
                 </div>
-                <p class="muted small">Зазвичай це займає до 15 секунд, зі скануванням — до 90.</p>
+                <p class="muted small">{{ progressHint }}</p>
               </div>
             </div>
           </article>
@@ -410,6 +691,39 @@ onUnmounted(() => {
             @cancel="cancelAction"
           />
         </div>
+
+        <article v-if="labOffer" class="consent-card lab-offer no-print">
+          <header class="consent-head">
+            <span class="consent-icon" aria-hidden="true">⚡</span>
+            <div>
+              <p class="eyebrow">Потрібне підтвердження</p>
+              <h3>Запустити повне сканування?</h3>
+            </div>
+          </header>
+          <p class="consent-target">{{ labOffer.target }}</p>
+          <p class="consent-explanation">
+            ZAP надішле сайту тестові запити: SQL-ін’єкції, XSS, обхід шляхів. Це активна дія —
+            виконуйте її лише для сайту, на який маєте письмовий дозвіл власника. Триває 2–4
+            хвилини; результат збережеться в історії та в цьому чаті.
+          </p>
+          <label class="lab-consent">
+            <input v-model="labConsent" type="checkbox" :disabled="labBusy" />
+            <span>Підтверджую, що маю дозвіл власника на активне сканування цього сайту.</span>
+          </label>
+          <div class="button-row">
+            <button
+              class="primary-button"
+              type="button"
+              :disabled="!labConsent || labBusy"
+              @click="runLabScan"
+            >
+              {{ labBusy ? 'ZAP сканує…' : 'Запустити сканування' }}
+            </button>
+            <button class="secondary-button" type="button" :disabled="labBusy" @click="declineLabOffer">
+              Не запускати
+            </button>
+          </div>
+        </article>
 
         <p v-if="error" class="error" role="alert">{{ error }}</p>
 
@@ -434,23 +748,64 @@ onUnmounted(() => {
         </details>
 
         <form class="composer no-print" @submit.prevent="send()">
+          <input
+            ref="fileInput"
+            class="sr-only"
+            type="file"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="pickFile"
+          />
+          <button
+            class="attach-button"
+            type="button"
+            :disabled="loading"
+            title="Перевірити файл"
+            aria-label="Перевірити файл"
+            @click="openFilePicker"
+          >
+            +
+          </button>
           <label class="sr-only" for="chat-input">Повідомлення</label>
           <textarea
             id="chat-input"
+            ref="composerRef"
             v-model="input"
             rows="2"
             maxlength="8000"
-            placeholder="Вставте посилання, текст SMS або поставте питання…"
+            placeholder="Вставте посилання, текст SMS, поставте питання або перетягніть файл…"
             :disabled="loading"
             @keydown="handleKeydown"
+            @paste="pasteFile"
           ></textarea>
           <button class="primary-button send-button" type="submit" :disabled="loading || !input.trim()">
             {{ loading ? 'Перевіряю…' : 'Надіслати' }}
           </button>
         </form>
-        <p class="muted small composer-hint no-print">
-          Enter — надіслати, Shift+Enter — новий рядок. Не вводьте справжні паролі та коди.
-        </p>
+        <div class="composer-tools no-print">
+          <button class="tool-chip" type="button" :disabled="loading" @click="openFilePicker">
+            + Файл
+          </button>
+          <button
+            class="tool-chip"
+            type="button"
+            :disabled="loading"
+            @click="insertPrompt('Зроби аудит сайту https://')"
+          >
+            ⌂ Аудит сайту
+          </button>
+          <button
+            class="tool-chip"
+            type="button"
+            :disabled="loading"
+            @click="insertPrompt('Запусти повне сканування https://')"
+          >
+            ⚡ Повне сканування
+          </button>
+          <span class="muted small composer-hint">
+            Enter — надіслати, Shift+Enter — новий рядок. Не вводьте справжні паролі та коди.
+          </span>
+        </div>
       </section>
 
       <div v-if="reportOpen && isNarrow" class="report-backdrop" @click="closeReport"></div>
@@ -478,8 +833,33 @@ onUnmounted(() => {
           :target="activeMessage.target"
         />
         <ReportCard v-else-if="activeMessage.report" :report="activeMessage.report" />
+        <AuditReportCard
+          v-if="activeMessage.auditReport"
+          :report="activeMessage.auditReport"
+          :target="activeMessage.target"
+        />
+        <LabReportCard
+          v-if="activeMessage.labReport"
+          :report="activeMessage.labReport"
+          :target="activeMessage.target"
+        />
         <ScanResultCard v-if="activeMessage.scan" :scan="activeMessage.scan" />
-        <p v-if="!activeMessage.report && !activeMessage.scan" class="muted">
+        <p v-if="activeMessage.sha256" class="muted small break-all no-print">
+          SHA-256: <code>{{ activeMessage.sha256 }}</code> ·
+          <a
+            :href="`https://www.virustotal.com/gui/file/${activeMessage.sha256}`"
+            target="_blank"
+            rel="noopener noreferrer"
+            >відкрити у VirusTotal</a
+          >
+        </p>
+        <FileDeepCheck
+          v-if="activeMessage.file"
+          class="no-print"
+          :file="activeMessage.file"
+          :conversation-id="conversationId"
+        />
+        <p v-if="!hasReport(activeMessage)" class="muted">
           Для цього повідомлення немає окремого звіту.
         </p>
       </aside>
@@ -685,6 +1065,91 @@ onUnmounted(() => {
   display: none;
 }
 
+.attach-button {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.attach-button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.attach-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 2px 0;
+}
+
+.composer-tools .composer-hint {
+  margin: 0 0 0 auto;
+}
+
+.tool-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tool-chip:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.tool-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lab-offer {
+  margin-top: 8px;
+}
+
+.lab-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0 12px;
+  font-size: 0.9rem;
+}
+
+.lab-consent input {
+  margin-top: 3px;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(255, 253, 246, 0.92);
+  border: 3px dashed var(--signal);
+  pointer-events: none;
+}
+
 @media (max-width: 960px) {
   .chat-shell.with-report {
     grid-template-columns: 1fr;
@@ -727,6 +1192,10 @@ onUnmounted(() => {
   }
 
   .chat-topbar-title .muted {
+    display: none;
+  }
+
+  .composer-tools .composer-hint {
     display: none;
   }
 }

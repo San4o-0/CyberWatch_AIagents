@@ -109,6 +109,10 @@ export interface ChatResponse {
   warnings: string[]
   scan_result: ScanResult | null
   target_display?: string | null
+  /** A passive site audit asked for in the chat («аудит https://…»). */
+  audit_report?: AuditReport | null
+  /** An active scan asked for in the chat; it starts only after the user confirms it. */
+  lab_offer?: { target: string } | null
 }
 
 export interface EmailBreachResponse {

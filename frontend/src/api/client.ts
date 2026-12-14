@@ -127,18 +127,27 @@ export const api = {
       body: JSON.stringify({ username }),
     }),
   fileOptions: () => request<FileOptions>('/files/options'),
-  analyzeFile: (file: File, sendVirustotal: boolean, sendTriage: boolean) => {
+  analyzeFile: (
+    file: File,
+    sendVirustotal: boolean,
+    sendTriage: boolean,
+    conversationId?: string,
+  ) => {
     const form = new FormData()
     form.append('file', file)
     form.append('send_virustotal', String(sendVirustotal))
     form.append('send_triage', String(sendTriage))
+    if (conversationId) form.append('conversation_id', conversationId)
     return request<FileJob>('/files/analyze', { method: 'POST', body: form })
   },
   fileJob: (id: string) => request<FileJob>(`/files/jobs/${id}`),
-  checkFile: (payload: { sha256: string; file_name: string; size: number; magic: string }) =>
+  checkFile: (
+    payload: { sha256: string; file_name: string; size: number; magic: string },
+    conversationId?: string,
+  ) =>
     request<FileCheckResponse>('/files/check', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, conversation_id: conversationId ?? null }),
     }),
   auditOptions: () => request<{ urlscan: boolean }>('/audit/options'),
   audit: (url: string, allowUrlscan = false) =>
@@ -150,10 +159,10 @@ export const api = {
   getAudit: (id: string) => request<AuditDetail>(`/audits/${id}`),
   deleteAudit: (id: string) => request<void>(`/audits/${id}`, { method: 'DELETE' }),
   labStatus: () => request<LabStatus>('/lab/status'),
-  labScan: (target: string, confirmed: boolean) =>
+  labScan: (target: string, confirmed: boolean, conversationId?: string) =>
     request<LabResponse>('/lab/scan', {
       method: 'POST',
-      body: JSON.stringify({ target, confirmed }),
+      body: JSON.stringify({ target, confirmed, conversation_id: conversationId ?? null }),
     }),
   listLabScans: () => request<LabSummary[]>('/lab/scans'),
   getLabScan: (id: string) => request<LabDetail>(`/lab/scans/${id}`),
