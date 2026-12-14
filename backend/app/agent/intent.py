@@ -95,6 +95,19 @@ _LAB_RESULT_RE = re.compile(
     r"(результат\w*|звіт\w*|останн\w*|\bмо(го|їх|ї|й)\b|що\s+(знайш\w*|показ\w*))",
     re.IGNORECASE,
 )
+# A site owner asking for the passive audit of one address: headers, HTTPS, DNS, privacy.
+_AUDIT_RE = re.compile(
+    r"(аудит\w*|заголовк\w*|security\s+headers|posture|\bhsts\b|\bcsp\b|"
+    r"сертифікат\w*|\bssl\b|\btls\b|налаштуван\w*\s+безпек\w*)",
+    re.IGNORECASE,
+)
+# An active ZAP scan of one address. The chat only offers it: the scan starts after an
+# explicit confirmation, through the same endpoint and checks as the «Оцінка сайту» page.
+_ACTIVE_SCAN_RE = re.compile(
+    r"(повн\w*\s+скан\w*|активн\w*\s+скан\w*|скан\w*\s+(на\s+)?вразлив\w*|"
+    r"вразливост\w*|проскану\w*|\bzap\b|пентест\w*|pentest)",
+    re.IGNORECASE,
+)
 
 
 def extract_email(message: str) -> str | None:
@@ -130,6 +143,15 @@ def detect_intent(message: str) -> Intent | None:
         return Intent.LAB_REPORT
     if not has_target and _FOLLOW_UP_RE.search(text) and not _GENERAL_QUESTION_RE.search(text):
         return Intent.FOLLOW_UP
+
+    # One address and a short request: a scan or an audit of that site. A long text with
+    # several manipulation cues is a forwarded message even if it mentions «вразливість».
+    links = extract_links(text)
+    if len(links) == 1 and len(text) <= 200 and len(detect_cues(text)) < 2:
+        if _ACTIVE_SCAN_RE.search(text):
+            return Intent.LAB_SCAN
+        if _AUDIT_RE.search(text):
+            return Intent.AUDIT
 
     email = extract_email(text)
     if email and _EMAIL_INTENT_RE.search(text):

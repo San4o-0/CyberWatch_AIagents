@@ -16,6 +16,13 @@ from app.lab.runner import LabError, LabRunner
 from app.lab.targets import LabDisabledError, LabTargetError, default_targets, validate_target
 from app.lab.zap import ZapClient, ZapError
 from app.schemas.lab import LabDetail, LabReport, LabRequest, LabResponse, LabSummary
+from app.services.conversations import (
+    ConversationNotFoundError,
+    get_or_create_conversation,
+    lab_scan_context,
+    record_exchange,
+    remember_report,
+)
 from app.services.rate_limit import check_lab_quota
 
 router = APIRouter(prefix="/lab", tags=["lab"])
@@ -128,13 +135,40 @@ async def run_lab_scan(
         )
     _running_scans.add(key)
     try:
-        return await LabRunner().run(session, user.id, target)
+        response = await LabRunner().run(session, user.id, target)
     except LabError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
     finally:
         _running_scans.discard(key)
+    if payload.conversation_id is not None and response.report is not None:
+        await _keep_in_chat(session, user.id, payload.conversation_id, response, response.report)
+    return response
+
+
+async def _keep_in_chat(
+    session: DbSession,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    response: LabResponse,
+    report: LabReport,
+) -> None:
+    """A scan confirmed in the chat: its result stays there, so «Що це означає?» refers to it.
+    The scan is already saved; a foreign chat id is ignored rather than failing the scan."""
+    try:
+        conversation = await get_or_create_conversation(
+            session, user_id, conversation_id, f"Повне сканування {response.target_display}"
+        )
+    except ConversationNotFoundError:
+        return
+    record_exchange(session, conversation, None, report.explanation or report.summary)
+    remember_report(
+        session,
+        conversation.id,
+        lab_scan_context(response.target_display, response.status.value, report),
+    )
+    await session.commit()
 
 
 @router.get("/scans")

@@ -14,6 +14,8 @@ class FileCheckRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     size: int = Field(ge=0)
     magic: str = Field(default="", max_length=64, pattern=r"^[0-9a-fA-F]*$")
+    # The chat the file was dropped into: the result stays there for follow-up questions.
+    conversation_id: uuid.UUID | None = None
 
 
 class FileCheckResponse(BaseModel):

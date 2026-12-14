@@ -20,8 +20,15 @@ from app.enums import CheckKind
 from app.mcp_client.client import mcp_hub
 from app.observability.logging import trace_id_var
 from app.schemas.files import FileCheckRequest, FileCheckResponse, FileJobOut, FileOptions
+from app.services.conversations import (
+    ConversationNotFoundError,
+    get_or_create_conversation,
+    record_exchange,
+    remember_check,
+)
 from app.services.file_jobs import (
     analyzer_available,
+    build_report,
     create_job,
     find_reusable_job,
     job_out,
@@ -41,6 +48,30 @@ router = APIRouter(prefix="/files", tags=["files"])
 def _display_name(file_name: str) -> str:
     cleaned = "".join(char for char in file_name if char.isprintable()).strip()
     return cleaned[:255] or "файл без назви"
+
+
+async def _keep_in_chat(
+    session: DbSession,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    check: Check | None,
+    summary: str,
+) -> None:
+    """A file dropped into the chat: its check joins that chat, so «А чому?» can refer to it.
+    The check is already saved when this runs, so a foreign chat id only costs the link."""
+    try:
+        conversation = await get_or_create_conversation(
+            session, user_id, conversation_id, f"Файл {check.target_display if check else ''}"
+        )
+    except ConversationNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if check is not None:
+        check.conversation_id = conversation.id
+        await session.flush()
+        remember_check(session, conversation.id, check.id)
+    record_exchange(
+        session, conversation, f"Файл: {check.target_display if check else '?'}", summary
+    )
 
 
 @router.post("/check")
@@ -86,6 +117,9 @@ async def check_file(
         sources=report.sources,
     )
     session.add(check)
+    await session.flush()
+    if payload.conversation_id is not None:
+        await _keep_in_chat(session, user.id, payload.conversation_id, check, report.summary)
     await session.commit()
     await session.refresh(check)
 
@@ -126,6 +160,7 @@ async def analyze_file(
     file: Annotated[UploadFile, File()],
     send_virustotal: Annotated[bool, Form()] = False,
     send_triage: Annotated[bool, Form()] = False,
+    conversation_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> FileJobOut:
     cutoff = datetime.now(UTC) - timedelta(hours=1)
     uploads = await session.scalar(
@@ -169,7 +204,9 @@ async def analyze_file(
                 send_triage=send_triage,
             )
             if existing is not None:
-                return job_out(await refresh_job(session, mcp_hub, existing), reused=True)
+                job = await refresh_job(session, mcp_hub, existing)
+                await _attach_job(session, user.id, conversation_id, job)
+                return job_out(job, reused=True)
             job = await create_job(
                 session,
                 mcp_hub,
@@ -182,6 +219,7 @@ async def analyze_file(
                 send_virustotal=send_virustotal,
                 send_triage=send_triage,
             )
+        await _attach_job(session, user.id, conversation_id, job)
         submit_later = needs_submission(job)
         if submit_later:
             factory = async_sessionmaker(session.bind, expire_on_commit=False)
@@ -190,6 +228,20 @@ async def analyze_file(
     finally:
         if not submit_later:
             await asyncio.to_thread(remove_file, path)
+
+
+async def _attach_job(
+    session: DbSession,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID | None,
+    job: FileJob,
+) -> None:
+    if conversation_id is None:
+        return
+    check = await session.get(Check, job.check_id) if job.check_id else None
+    report, _ = build_report(job)
+    await _keep_in_chat(session, user_id, conversation_id, check, report.summary)
+    await session.commit()
 
 
 @router.get("/jobs/{job_id}")

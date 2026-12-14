@@ -9,6 +9,15 @@ from app.enums import Intent
     [
         ("Чи безпечно переходити за https://example.com/login?", Intent.URL),
         ("Перевір https://example.com", Intent.URL),
+        ("Зроби аудит мого сайту example.com", Intent.AUDIT),
+        ("Перевір заголовки безпеки на https://example.com", Intent.AUDIT),
+        ("Проскануй http://juice-shop:3000 на вразливості", Intent.LAB_SCAN),
+        ("Запусти повне сканування https://example.com", Intent.LAB_SCAN),
+        (
+            "Терміново! На вашому сайті знайдено вразливість, оновіть пароль за "
+            "https://bad.example/fix протягом 10 хвилин, інакше акаунт заблоковано",
+            Intent.MESSAGE,
+        ),
         ("Чи можна довіряти privat-bank24.com?", Intent.DOMAIN),
         ("Перевір домен example.com", Intent.DOMAIN),
         ("Перевір мою пошту test@hibp-integration-tests.com на витоки", Intent.EMAIL),

@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.agent.loop import AgentRunner, ConversationNotFoundError, QuotaExceededError
+from app.agent.loop import AgentRunner, QuotaExceededError
 from app.api.deps import CurrentUserId, DbSession
 from app.schemas.chat import ChatRequest, ChatResponse
+from app.services.conversations import ConversationNotFoundError
 
 router = APIRouter(tags=["chat"])
 

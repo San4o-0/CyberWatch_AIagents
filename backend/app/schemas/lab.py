@@ -11,6 +11,8 @@ from app.enums import RiskLevel, RunStatus
 class LabRequest(BaseModel):
     target: str = Field(min_length=1, max_length=2048)
     confirmed: bool = False
+    # The chat the scan was confirmed in: the result stays there for follow-up questions.
+    conversation_id: uuid.UUID | None = None
 
 
 class LabAlert(BaseModel):

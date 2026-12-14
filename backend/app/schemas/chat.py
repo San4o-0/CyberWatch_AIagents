@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.enums import RiskLevel, RunStatus
+from app.schemas.audit import AuditReport
 
 
 class ChatRequest(BaseModel):
@@ -80,6 +81,12 @@ class PendingActionOut(BaseModel):
     state: str = "pending"
 
 
+class LabOffer(BaseModel):
+    """An active scan asked for in the chat. It starts only after the user confirms it."""
+
+    target: str
+
+
 class ChatResponse(BaseModel):
     run_id: uuid.UUID
     conversation_id: uuid.UUID
@@ -91,3 +98,6 @@ class ChatResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     scan_result: dict[str, object] | None = None
     target_display: str | None = None
+    # A passive site audit asked for in the chat («аудит https://…»).
+    audit_report: AuditReport | None = None
+    lab_offer: LabOffer | None = None

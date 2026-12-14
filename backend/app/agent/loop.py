@@ -47,6 +47,7 @@ from app.analysis.masking import mask_emails_in_text
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskResult, risk_score
 from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
+from app.audit.runner import AuditRefusedError, AuditRunner
 from app.config import settings
 from app.db.models import (
     AgentRun,
@@ -56,15 +57,24 @@ from app.db.models import (
     LabScan,
     PendingAction,
     Signal,
+    User,
 )
 from app.db.session import DB_ERRORS, database_available, safe_rollback
-from app.enums import CheckKind, Intent, RiskLevel, RunStatus
+from app.enums import CheckKind, Intent, RiskLevel, RunStatus, UserRole
 from app.lab.findings import lab_context, lab_template
 from app.mcp_client.client import McpHub, mcp_hub
 from app.observability import metrics
 from app.observability.logging import trace_id_var
-from app.schemas.chat import ChatResponse, PendingActionOut, Report
-from app.services.rate_limit import check_user_quota
+from app.schemas.audit import AuditReport
+from app.schemas.chat import ChatResponse, LabOffer, PendingActionOut, Report
+from app.services.conversations import (
+    audit_context,
+    get_or_create_conversation,
+    latest_context,
+    remember_check,
+    remember_report,
+)
+from app.services.rate_limit import check_audit_quota, check_user_quota
 from mcp_servers.common.errors import ToolError
 from mcp_servers.common.validation import normalize_username
 
@@ -103,10 +113,6 @@ def _trace_id() -> str:
 
 
 class QuotaExceededError(Exception):
-    pass
-
-
-class ConversationNotFoundError(Exception):
     pass
 
 
@@ -163,24 +169,6 @@ def _small_talk_reply(message: str) -> str:
         "• підказати, що робити після фішингу чи зламу.\n"
         "Надішліть посилання, домен, пошту, нікнейм або текст повідомлення."
     )
-
-
-def _report_context(check: Check) -> dict[str, Any]:
-    """What the model may know about an earlier check: the stored, already masked report."""
-    report = check.report or {}
-    return {
-        "kind": check.kind,
-        "target": check.target_display,
-        "risk_level": check.risk_level,
-        "summary": report.get("summary"),
-        "findings": [
-            {"signal_id": item.get("signal_id"), "text": item.get("text")}
-            for item in (report.get("findings") or [])[:8]
-        ],
-        "recommendations": (report.get("recommendations") or [])[:5],
-        "limitations": report.get("limitations"),
-        "sources": report.get("sources"),
-    }
 
 
 def _follow_up_template(context: dict[str, Any]) -> str:
@@ -419,11 +407,21 @@ class AgentRunner:
             return await self._lab_report_response(session, run, conversation, user_id, message)
 
         if intent is Intent.FOLLOW_UP:
-            check = await self._latest_check(session, conversation.id, user_id)
-            if check is not None:
-                return await self._follow_up_response(run, conversation, check, message, history)
+            # The newest result shown in this chat, whatever tool produced it: a link or
+            # message check, a dropped file, a site audit or a vulnerability scan.
+            context = (
+                await latest_context(session, conversation.id, user_id) if self._persist else None
+            )
+            if context is not None:
+                return await self._follow_up_response(run, conversation, context, message, history)
             # Nothing to follow up on in this chat: answer it as a general question.
             intent = Intent.ADVICE
+
+        if intent is Intent.AUDIT:
+            return await self._audit_response(session, run, conversation, user_id, message)
+
+        if intent is Intent.LAB_SCAN:
+            return await self._lab_offer_response(session, run, conversation, user_id, message)
 
         if intent is Intent.ADVICE:
             turn = (
@@ -726,6 +724,7 @@ class AgentRunner:
             )
             session.add(check)
             await session.flush()
+            remember_check(session, conversation.id, check.id)
             for signal in risk.signals:
                 session.add(
                     Signal(
@@ -914,6 +913,9 @@ class AgentRunner:
         pending_actions: list[PendingActionOut] | None = None,
         warnings: list[str] | None = None,
         target_display: str | None = None,
+        audit_report: AuditReport | None = None,
+        lab_offer: LabOffer | None = None,
+        scan_result: dict[str, object] | None = None,
     ) -> ChatResponse:
         return ChatResponse(
             run_id=run.id,
@@ -925,6 +927,9 @@ class AgentRunner:
             trace_id=run.trace_id,
             warnings=warnings or [],
             target_display=target_display,
+            audit_report=audit_report,
+            lab_offer=lab_offer,
+            scan_result=scan_result,
         )
 
     def _remaining(self, stage: str) -> tuple[float, bool]:
@@ -944,27 +949,14 @@ class AgentRunner:
             return model_left, True
         return request_left, False
 
-    async def _latest_check(
-        self, session: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID
-    ) -> Check | None:
-        if not self._persist:
-            return None
-        return await session.scalar(
-            select(Check)
-            .where(Check.user_id == user_id, Check.conversation_id == conversation_id)
-            .order_by(Check.created_at.desc())
-            .limit(1)
-        )
-
     async def _follow_up_response(
         self,
         run: AgentRun,
         conversation: Conversation,
-        check: Check,
+        context: dict[str, Any],
         message: str,
         history: list[dict[str, str]],
     ) -> ChatResponse:
-        context = _report_context(check)
         turn = (
             await self._call_model(
                 lambda: self.model.follow_up(
@@ -981,12 +973,128 @@ class AgentRunner:
             *(run.steps or []),
             {
                 "type": "follow_up",
-                "check_id": str(check.id),
+                "kind": context.get("kind"),
                 "by": "model" if reply else "template",
             },
         ]
         return self._response(
             run, conversation, RunStatus.COMPLETED, reply or _follow_up_template(context)
+        )
+
+    async def _audit_response(
+        self,
+        session: AsyncSession,
+        run: AgentRun,
+        conversation: Conversation,
+        user_id: uuid.UUID,
+        message: str,
+    ) -> ChatResponse:
+        """The passive site audit from the «Аудит сайту» page, asked for in the chat."""
+        link = extract_first_link(message)
+        if link is None:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.REFUSED,
+                "Не бачу адреси сайту. Напишіть, наприклад: «аудит https://example.com».",
+            )
+        if not self._persist:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.PARTIAL,
+                "Аудит сайту зараз недоступний: база даних не відповідає. Можу перевірити "
+                "посилання як звичайно — надішліть його без слова «аудит».",
+            )
+        if not await check_audit_quota(session, user_id):
+            return self._response(
+                run,
+                conversation,
+                RunStatus.BUDGET_EXCEEDED,
+                "Перевищено ліміт аудитів на годину. Спробуйте пізніше.",
+            )
+        try:
+            audit = await AuditRunner(hub=self.hub).run(session, user_id, link)
+        except AuditRefusedError as exc:
+            return self._refused(run, conversation, str(exc))
+        report = audit.report
+        if report is None:
+            return self._refused(run, conversation, "; ".join(audit.warnings) or "аудит не вдався")
+        remember_report(
+            session,
+            conversation.id,
+            audit_context(audit.target_display, audit.status.value, report),
+        )
+        run.steps = [
+            *(run.steps or []),
+            {"type": "audit", "audit_id": str(audit.audit_id), "risk": report.risk_level.value},
+        ]
+        reply = (
+            "Аудит сайту готовий: це пасивна перевірка заголовків безпеки, HTTPS, DNS і "
+            "приватності без жодних атак."
+        )
+        if audit.status is RunStatus.PARTIAL:
+            reply += " Частина джерел була недоступна."
+        return self._response(
+            run,
+            conversation,
+            audit.status,
+            reply,
+            warnings=audit.warnings,
+            target_display=audit.target_display,
+            audit_report=report,
+            scan_result=audit.scan_result,
+        )
+
+    async def _lab_offer_response(
+        self,
+        session: AsyncSession,
+        run: AgentRun,
+        conversation: Conversation,
+        user_id: uuid.UUID,
+        message: str,
+    ) -> ChatResponse:
+        """An active ZAP scan asked for in the chat. Nothing starts here: the reply carries
+        an offer, and the scan runs through /lab/scan after the user confirms it, with the
+        same role, confirmation and quota checks as the «Оцінка сайту» page."""
+        target = extract_first_link(message)
+        if target is None:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.REFUSED,
+                "Не бачу адреси сайту. Напишіть, наприклад: "
+                "«повне сканування https://example.com».",
+            )
+        passive = f"Можу зробити пасивний аудит без атак: напишіть «аудит {target}»."
+        if not settings.lab_mode:
+            return self._response(
+                run,
+                conversation,
+                RunStatus.REFUSED,
+                f"Повне сканування вимкнене на цьому сервері (LAB_MODE=false). {passive}",
+            )
+        if settings.lab_require_operator_role:
+            user = await session.get(User, user_id) if self._persist else None
+            if user is None or user.role != UserRole.LAB_OPERATOR:
+                return self._response(
+                    run,
+                    conversation,
+                    RunStatus.REFUSED,
+                    "Активний скан вразливостей дозволено лише ролі «оператор лабораторії»: "
+                    f"він надсилає сайту тестові атаки. {passive}",
+                )
+        run.steps = [*(run.steps or []), {"type": "lab_offer", "target": target}]
+        return self._response(
+            run,
+            conversation,
+            RunStatus.AWAITING_CONSENT,
+            "Повне сканування — активна перевірка: ZAP надсилає сайту тестові запити "
+            "(SQL-ін'єкції, XSS, обхід шляхів) і триває 2–4 хвилини. Запускайте його лише "
+            "для сайту, на який маєте письмовий дозвіл власника. Підтвердьте в картці "
+            "нижче — без підтвердження нічого не запускається.",
+            target_display=target,
+            lab_offer=LabOffer(target=target),
         )
 
     async def _lab_report_response(
@@ -1088,39 +1196,27 @@ class AgentRunner:
         conversation_id: uuid.UUID | None,
         message: str,
     ) -> Conversation:
-        if conversation_id is not None:
-            existing = await session.get(Conversation, conversation_id)
-            if existing is not None:
-                if existing.user_id != user_id:
-                    raise ConversationNotFoundError("Розмову не знайдено")
-                return existing
-        title = " ".join(mask_emails_in_text(message).strip().split())[:80]
-        conversation = Conversation(
-            id=conversation_id or uuid.uuid4(),
-            user_id=user_id,
-            title=title or "Нова розмова",
-        )
-        session.add(conversation)
-        await session.flush()
-        return conversation
+        return await get_or_create_conversation(session, user_id, conversation_id, message)
 
     async def _history(
         self,
         session: AsyncSession,
         conversation_id: uuid.UUID,
     ) -> list[dict[str, str]]:
+        # Service «context» messages are data for follow-ups, never turns of the dialogue.
         messages = (
             await session.scalars(
                 select(ChatMessage)
-                .where(ChatMessage.conversation_id == conversation_id)
+                .where(
+                    ChatMessage.conversation_id == conversation_id,
+                    ChatMessage.role.in_(("user", "assistant")),
+                )
                 .order_by(ChatMessage.created_at.desc())
                 .limit(settings.max_context_messages)
             )
         ).all()
         return [
-            {"role": message.role, "content": message.content}
-            for message in reversed(messages)
-            if message.role in {"user", "assistant"}
+            {"role": message.role, "content": message.content} for message in reversed(messages)
         ]
 
 
