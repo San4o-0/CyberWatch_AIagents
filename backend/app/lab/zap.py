@@ -39,6 +39,12 @@ class ZapClient:
         payload = await self._get("/JSON/core/view/version/")
         return str(payload.get("version") or "")
 
+    async def new_session(self) -> None:
+        """Start from an empty site tree. Without this, every scan of the same address reports
+        the alerts of all earlier scans again, and the history ZAP keeps in memory grows until
+        its API stalls under the container's memory limit."""
+        await self._get("/JSON/core/action/newSession/", {"name": "", "overwrite": "true"})
+
     async def start_spider(self, target: str) -> str:
         payload = await self._get("/JSON/spider/action/scan/", {"url": target})
         scan_id = payload.get("scan")

@@ -29,6 +29,9 @@ class FakeZap:
     async def version(self) -> str:
         return "2.17.1"
 
+    async def new_session(self) -> None:
+        self.calls.append(("new_session", None))
+
     async def ensure_policy(self, name: str, scanner_ids: list[str]) -> None:
         self.calls.append(("policy", (name, tuple(scanner_ids))))
 

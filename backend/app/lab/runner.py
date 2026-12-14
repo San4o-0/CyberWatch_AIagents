@@ -50,6 +50,11 @@ FOCUSED_SCANNERS = [
 POLICY_NAME = "cyberwatch-focused"
 # Static files cannot be injected into; attacking them only burns the time budget.
 STATIC_FILES = r".*\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map|mp3|mp4|webp)(\?.*)?$"
+# A busy ZAP (GC pause, a headless browser starting for DOM XSS) can miss one status request
+# while the scan itself keeps running; the request is retried before the scan is given up.
+ZAP_REQUEST_TIMEOUT_S = 30.0
+POLL_RETRY_S = 5.0
+POLL_MAX_FAILURES = 6
 
 
 class LabRunner:
@@ -59,7 +64,9 @@ class LabRunner:
         model: ModelClient | None = None,
     ) -> None:
         self.zap_factory = zap_factory or (
-            lambda: ZapClient(settings.zap_api_url, settings.zap_api_key)
+            lambda: ZapClient(
+                settings.zap_api_url, settings.zap_api_key, timeout_s=ZAP_REQUEST_TIMEOUT_S
+            )
         )
         self.model = model or model_client
 
@@ -106,6 +113,16 @@ class LabRunner:
             await zap.version()
         except ZapError as exc:
             raise LabError("ZAP недоступний. Запустіть lab-профіль Docker Compose.") from exc
+        # Each scan starts from a clean site tree; the policy and exclusions are re-applied
+        # below. The API guard allows one scan per user and target at a time, which is what
+        # the lab is sized for: a second concurrent scan would share this session.
+        try:
+            await zap.new_session()
+        except ZapError:
+            warnings.append(
+                "ZAP не відкрив нову сесію: у звіт могли потрапити знахідки попередніх "
+                "сканів цієї адреси"
+            )
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + settings.lab_scan_timeout_s
@@ -181,9 +198,20 @@ async def _poll(
     scan_id: str,
     deadline: float,
 ) -> bool:
+    """True once the scan reports 100 % before the deadline. A failed status request is
+    retried (see POLL_MAX_FAILURES): the scan keeps running inside ZAP meanwhile."""
     loop = asyncio.get_running_loop()
+    failures = 0
     while loop.time() < deadline:
-        status = await status_fn(scan_id)
+        try:
+            status = await status_fn(scan_id)
+        except ZapError:
+            failures += 1
+            if failures >= POLL_MAX_FAILURES:
+                raise
+            await asyncio.sleep(POLL_RETRY_S)
+            continue
+        failures = 0
         if status >= 100:
             return True
         await asyncio.sleep(2)
