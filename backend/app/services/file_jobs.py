@@ -93,9 +93,10 @@ async def find_reusable_job(
         .order_by(FileJob.created_at.desc())
     )
     for job in jobs:
-        # Reports stored before the script analyzer was added do not have this key:
+        # Reports stored before the script or antivirus analyzer was added lack these keys:
         # re-run them once instead of serving an incomplete cached result.
-        if "script" not in (job.static_report or {}):
+        static = job.static_report or {}
+        if "script" not in static or "antivirus" not in static:
             continue
         if send_virustotal and not _covers(job.virustotal):
             continue
@@ -114,7 +115,7 @@ async def _chunks(path: Path) -> AsyncIterator[bytes]:
 
 async def analyze_with_service(path: Path) -> dict[str, Any] | None:
     try:
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             response = await client.post(
                 f"{settings.analyzer_url.rstrip('/')}/analyze",
                 content=_chunks(path),
@@ -280,6 +281,15 @@ def build_report(job: FileJob) -> tuple[Report, list[str]]:
         warnings.append(snapshot_warning(str(virustotal["snapshot_at"])))
     if not static.get("sha256"):
         warnings.append("Статичний аналіз тимчасово недоступний")
+    antivirus = static.get("antivirus") if isinstance(static.get("antivirus"), dict) else None
+    if antivirus:
+        av_status = antivirus.get("status")
+        if av_status in {"unavailable", "error", "timeout"}:
+            warnings.append(
+                "Антивірус ClamAV тимчасово недоступний — файл перевірено лише статично"
+            )
+        elif av_status == "not_configured":
+            warnings.append("Антивірус ClamAV не налаштований — файл перевірено лише статично")
     vt_state = virustotal.get("state")
     if vt_state is None and not lookup.get("found"):
         warnings.append("VirusTotal ще не бачив цього файлу")
@@ -397,6 +407,7 @@ def _static_summary(static: dict[str, Any]) -> dict[str, Any]:
     pe = static.get("pe") if isinstance(static.get("pe"), dict) else None
     archive = static.get("archive") if isinstance(static.get("archive"), dict) else None
     script = static.get("script") if isinstance(static.get("script"), dict) else None
+    antivirus = static.get("antivirus") if isinstance(static.get("antivirus"), dict) else None
     return {
         "available": bool(static.get("sha256")),
         "kind": static.get("kind"),
@@ -430,6 +441,14 @@ def _static_summary(static: dict[str, Any]) -> dict[str, Any]:
             ],
         }
         if script
+        else None,
+        "antivirus": {
+            "engine": antivirus.get("engine") or "ClamAV",
+            "status": antivirus.get("status"),
+            "infected": bool(antivirus.get("infected")),
+            "signatures": [str(item)[:120] for item in (antivirus.get("signatures") or [])[:10]],
+        }
+        if antivirus
         else None,
         "members": [
             {"name": member.get("name"), "size": member.get("size"), "sha256": member.get("sha256")}

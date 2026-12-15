@@ -70,6 +70,13 @@ function indicatorLabel(kind: string | null): string {
   return (kind && indicatorLabels[kind]) || kind || 'підозріла команда'
 }
 
+function antivirusText(status: string | null): string {
+  if (status === 'clean') return 'загроз не знайдено'
+  if (status === 'not_configured') return 'не налаштований'
+  if (status === 'timeout') return 'не встиг завершити перевірку'
+  return 'тимчасово недоступний'
+}
+
 async function revealResult(): Promise<void> {
   await nextTick()
   resultEl.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -223,6 +230,18 @@ onUnmounted(stopPolling)
           <div v-if="job.static.kind === 'other' && !job.static.pe && !job.static.archive && !job.static.script">
             <dt>Тип</dt>
             <dd>статичний аналізатор не знайшов PE-програми, архіву або відомого скрипта</dd>
+          </div>
+          <div v-if="job.static.antivirus">
+            <dt>Антивірус {{ job.static.antivirus.engine || 'ClamAV' }}</dt>
+            <dd>
+              <template v-if="job.static.antivirus.infected">
+                <strong>знайдено загрозу:</strong>
+                {{ job.static.antivirus.signatures.join(', ') || 'шкідливий файл' }}
+              </template>
+              <template v-else>
+                {{ antivirusText(job.static.antivirus.status) }}
+              </template>
+            </dd>
           </div>
           <div>
             <dt>VirusTotal</dt>

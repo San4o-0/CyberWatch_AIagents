@@ -66,7 +66,9 @@ for %%F in (
     "analyzer\Dockerfile"
     "analyzer\analyzer\main.py"
     "analyzer\analyzer\static.py"
+    "analyzer\analyzer\antivirus.py"
     "analyzer\tests\test_static.py"
+    "analyzer\tests\test_antivirus.py"
 ) do call :check_file %%F
 
 call :section "Frontend"

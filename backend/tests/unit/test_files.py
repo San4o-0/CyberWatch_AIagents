@@ -66,6 +66,27 @@ def test_rare_executables_are_not_called_scripts() -> None:
     assert ids("cv.pdf.scr", PE) == ["file_double_extension", "file_rare_executable"]
 
 
+def test_antivirus_detection_is_high_and_clean_is_not_a_signal() -> None:
+    from app.analysis.files import antivirus_signals
+
+    infected = antivirus_signals(
+        {
+            "antivirus": {
+                "engine": "ClamAV",
+                "status": "infected",
+                "infected": True,
+                "signatures": ["Eicar-Signature"],
+            }
+        }
+    )
+    assert [signal.signal_id for signal in infected] == ["antivirus_detection"]
+    assert infected[0].impact is Impact.HIGH
+    assert infected[0].value == {"engine": "ClamAV", "signatures": ["Eicar-Signature"]}
+    assert antivirus_signals({"antivirus": {"status": "clean", "infected": False}}) == []
+    assert antivirus_signals({"antivirus": {"status": "unavailable", "infected": False}}) == []
+    assert antivirus_signals({}) == []
+
+
 def test_script_signals_group_indicators_and_ignore_unknown_kinds() -> None:
     from app.analysis.files import script_signals
 

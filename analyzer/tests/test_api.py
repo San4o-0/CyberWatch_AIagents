@@ -36,6 +36,27 @@ def track_temp_files(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     return created
 
 
+def test_analyze_reports_clamav_detection(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_scan(path: Path) -> dict[str, object]:
+        return {
+            "engine": "ClamAV",
+            "status": "infected",
+            "infected": True,
+            "signatures": ["Eicar-Signature"],
+        }
+
+    monkeypatch.setattr(main.antivirus, "scan_path", fake_scan)
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", content=b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR")
+    assert response.status_code == 200
+    assert response.json()["antivirus"] == {
+        "engine": "ClamAV",
+        "status": "infected",
+        "infected": True,
+        "signatures": ["Eicar-Signature"],
+    }
+
+
 def test_analyze_returns_report_and_removes_temp_file(monkeypatch: pytest.MonkeyPatch) -> None:
     created = track_temp_files(monkeypatch)
     payload = make_zip({"docs/invoice.pdf.exe": b"MZ" + b"\x00" * 64, "note.txt": b"hello"})

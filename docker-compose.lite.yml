@@ -23,5 +23,8 @@ services:
   analyzer:
     mem_limit: 512m
 
+  clamav:
+    mem_limit: 1280m
+
   frontend:
     mem_limit: 48m

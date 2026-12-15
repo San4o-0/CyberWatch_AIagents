@@ -403,6 +403,12 @@ export interface FileJob {
       truncated: boolean
       indicators: { kind: string | null; line: number | null; match: string | null }[]
     } | null
+    antivirus: {
+      engine: string | null
+      status: string | null
+      infected: boolean
+      signatures: string[]
+    } | null
     members: { name: string; size: number | null; sha256: string | null }[]
   }
   virustotal: {

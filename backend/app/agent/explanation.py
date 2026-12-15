@@ -109,6 +109,10 @@ def _signal_fact(signal: RiskSignal) -> str:
         password = value.get("password")
         suffix = f" (стандартний пароль «{password}»)" if password else ""
         return f"Архів захищений паролем{suffix}. Так шахраї обходять антивірусну перевірку пошти."
+    if signal.signal_id == "antivirus_detection":
+        engine = value.get("engine") or "ClamAV"
+        signatures = ", ".join(value.get("signatures") or []) or "шкідливий файл"
+        return f"Антивірус {engine} знайшов сигнатуру шкідливого ПЗ: {signatures}."
     if signal.signal_id == "vt_file_reputation":
         malicious = int(value.get("malicious") or 0)
         suspicious = int(value.get("suspicious") or 0)
@@ -533,6 +537,11 @@ def template_report(
             recommendations.append(
                 "У скрипті знайдено підозрілі команди: не запускайте його, поки не переглянете "
                 "вміст у текстовому редакторі й не переконаєтеся, що він безпечний."
+            )
+        if "antivirus_detection" in signal_ids:
+            recommendations.append(
+                "Антивірус виявив загрозу: не відкривайте файл, видаліть його та перевірте "
+                "комп'ютер повним скануванням."
             )
     if signal_ids & {"email_domain_missing", "email_domain_lookalike"}:
         recommendations.append(

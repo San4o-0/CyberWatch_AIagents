@@ -9,7 +9,7 @@ from typing import IO, Any
 from fastapi import FastAPI, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
 
-from analyzer import static
+from analyzer import antivirus, static
 
 
 def _env_int(name: str, default: int) -> int:
@@ -71,7 +71,9 @@ async def analyze(request: Request) -> dict[str, Any]:
         await run_in_threadpool(handle.close)
         if size == 0:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="empty body")
-        return await run_in_threadpool(static.analyze_file, Path(handle.name))
+        report = await run_in_threadpool(static.analyze_file, Path(handle.name))
+        report["antivirus"] = await antivirus.scan_path(Path(handle.name))
+        return report
     finally:
         try:
             if handle is not None:

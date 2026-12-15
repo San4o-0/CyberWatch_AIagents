@@ -253,12 +253,27 @@ def script_signals(report: dict[str, Any]) -> list[RiskSignal]:
     return signals
 
 
+def antivirus_signals(report: dict[str, Any]) -> list[RiskSignal]:
+    antivirus = report.get("antivirus")
+    if not isinstance(antivirus, dict) or not antivirus.get("infected"):
+        return []
+    signatures = [str(item)[:120] for item in (antivirus.get("signatures") or [])][:5]
+    return [
+        _signal(
+            "antivirus_detection",
+            Impact.HIGH,
+            {"engine": str(antivirus.get("engine") or "ClamAV"), "signatures": signatures},
+        )
+    ]
+
+
 def static_signals(report: dict[str, Any]) -> list[RiskSignal]:
     signals: list[RiskSignal] = []
     pe = report.get("pe")
     if isinstance(pe, dict):
         signals.extend(pe_signals(pe))
     signals.extend(script_signals(report))
+    signals.extend(antivirus_signals(report))
     archive = report.get("archive")
     if not isinstance(archive, dict):
         return signals

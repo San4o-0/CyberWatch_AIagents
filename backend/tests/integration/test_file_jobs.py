@@ -38,6 +38,12 @@ def static_pe(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "pe": {"valid": True, "machine": "x86", "signed": False, "packed": False},
         "archive": None,
         "script": None,
+        "antivirus": {
+            "engine": "ClamAV",
+            "status": "clean",
+            "infected": False,
+            "signatures": [],
+        },
         **(data or {}),
     }
 
@@ -294,6 +300,67 @@ async def test_script_upload_reports_suspicious_commands(
     recommendations = " ".join(result["report"]["recommendations"])
     assert "не запускайте його" in recommendations
     assert is_empty(quarantine)
+
+
+async def test_clamav_detection_makes_file_high_risk(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    static = {
+        "sha256": "a" * 64,
+        "size": 68,
+        "magic": "58354f2150254041",
+        "kind": "other",
+        "pe": None,
+        "archive": None,
+        "script": None,
+        "antivirus": {
+            "engine": "ClamAV",
+            "status": "infected",
+            "infected": True,
+            "signatures": ["Eicar-Signature"],
+        },
+    }
+    use(monkeypatch, {"vt_file_report": {"found": False}}, static)
+    headers = await login(api_client, "clamav@example.com")
+    result = await upload(api_client, headers, name="eicar.com.txt")
+
+    assert result["status"] == "completed"
+    assert result["report"]["risk_level"] == "high"
+    findings = {finding["signal_id"]: finding["text"] for finding in result["report"]["findings"]}
+    assert "antivirus_detection" in findings
+    assert "ClamAV" in findings["antivirus_detection"]
+    assert "Eicar-Signature" in findings["antivirus_detection"]
+    assert result["static"]["antivirus"] == {
+        "engine": "ClamAV",
+        "status": "infected",
+        "infected": True,
+        "signatures": ["Eicar-Signature"],
+    }
+    assert any("Антивірус виявив загрозу" in item for item in result["report"]["recommendations"])
+    assert is_empty(quarantine)
+
+
+async def test_unavailable_clamav_is_reported_as_a_warning(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, quarantine: Path
+) -> None:
+    static = static_pe(
+        {
+            "script": None,
+            "antivirus": {
+                "engine": "ClamAV",
+                "status": "unavailable",
+                "infected": False,
+                "signatures": [],
+            },
+        }
+    )
+    use(monkeypatch, {"vt_file_report": {"found": True, "malicious": 0, "suspicious": 0}}, static)
+    headers = await login(api_client, "clamav-down@example.com")
+    result = await upload(api_client, headers, name="tool.exe")
+
+    assert result["report"]["risk_level"] == "low"
+    assert any("ClamAV" in warning and "недоступний" in warning for warning in result["warnings"])
+    assert result["static"]["antivirus"]["status"] == "unavailable"
 
 
 async def test_old_cached_job_without_script_report_is_reanalyzed(

@@ -69,7 +69,7 @@
     "options_endpoint": "/files/options",
     "analyze_endpoint": "/files/analyze",
     "job_endpoint": "/files/jobs/{job_id}",
-    "analyzer": "isolated static analysis service with no internet access",
+    "analyzer": "isolated static analysis service with no internet access and local ClamAV antivirus",
     "max_upload_mb": 150,
     "external_submission": "VirusTotal only after explicit consent",
     "duplicate_protection": "same user + same SHA-256 within 1 hour returns the existing job (reused: true)"
