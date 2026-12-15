@@ -46,6 +46,13 @@ from app.enums import Intent
         ("Як не стати жертвою шахраїв?", Intent.ADVICE),
         ("Привіт, перевір https://example.com", Intent.URL),
         ("Як мені захиститися від https://bad.example?", Intent.URL),
+        ("що з цим файлом не так", Intent.FOLLOW_UP),
+        ("Що не так із цим файлом?", Intent.FOLLOW_UP),
+        ("Що це за файл?", Intent.FOLLOW_UP),
+        ("Чи безпечний цей файл?", Intent.FOLLOW_UP),
+        ("Чи можна відкривати цей файл?", Intent.FOLLOW_UP),
+        ("Розкажи про цей файл", Intent.FOLLOW_UP),
+        ("Що з ним робити?", Intent.FOLLOW_UP),
         ("Напиши вірш про кота", None),
     ],
 )

@@ -143,6 +143,12 @@ body::after {
   padding: 36px 0 64px;
 }
 
+/* Chat with an open report needs more horizontal room on desktop monitors. */
+.app-shell .page.page-wide {
+  width: min(1680px, calc(100% - 32px));
+  padding-top: 24px;
+}
+
 .app-shell .page-head {
   display: flex;
   align-items: flex-start;
