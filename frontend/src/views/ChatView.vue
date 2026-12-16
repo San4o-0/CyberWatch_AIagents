@@ -6,6 +6,7 @@ import { ApiError, api, errorMessage } from '../api/client'
 import type {
   AuditReport,
   ChatResponse,
+  FileJob,
   LabReport,
   PendingAction,
   Report,
@@ -25,6 +26,7 @@ import ScanResultCard from '../components/ScanResult.vue'
 import UsernameCard from '../components/UsernameCard.vue'
 import { fingerprintFile } from '../fileFingerprint'
 import { LAB_SCAN_ATTESTATION, LAB_SCAN_EXPLANATION } from '../utils/consent'
+import { deepCheckSummary } from '../utils/fileJob'
 import { formatSize } from '../utils/format'
 
 interface ChatMessage {
@@ -139,6 +141,8 @@ const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
 let dragDepth = 0
+// Deep-check job id → chat message id: polling updates the same bubble instead of adding one.
+const deepMessageIds = new Map<string, number>()
 
 const hasUserMessage = computed(() => messages.value.some((message) => message.role === 'user'))
 const hasActiveReport = computed(() => activeMessage.value !== null)
@@ -298,6 +302,34 @@ async function handleFile(file: File): Promise<void> {
     loading.value = false
     stopProgress()
   }
+}
+
+// The deep check (upload, static analysis, optional VirusTotal/Triage) reports into the
+// chat: one bubble per job, refreshed on every poll until the services are done.
+function onDeepJob(job: FileJob): void {
+  const text = deepCheckSummary(job)
+  const status: RunStatus = job.status === 'running' ? 'running' : job.status
+  const knownId = deepMessageIds.get(job.id)
+  const existing = knownId === undefined ? undefined : messages.value.find((m) => m.id === knownId)
+  if (existing) {
+    existing.text = text
+    existing.report = job.report
+    existing.warnings = job.warnings
+    existing.status = status
+    if (job.status !== 'running') showReport(existing)
+    return
+  }
+  const message = addMessage({
+    role: 'assistant',
+    text,
+    report: job.report,
+    warnings: job.warnings,
+    status,
+    target: job.file_name,
+    sha256: job.sha256,
+  })
+  deepMessageIds.set(job.id, message.id)
+  showReport(message)
 }
 
 function openFilePicker(): void {
@@ -480,6 +512,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
 function statusLabel(status?: RunStatus): string {
   const labels: Partial<Record<RunStatus, string>> = {
+    running: 'Триває',
     partial: 'Частковий результат',
     awaiting_consent: 'Потрібна згода',
     budget_exceeded: 'Ліміт перевірок',
@@ -794,6 +827,7 @@ onUnmounted(() => {
           class="no-print"
           :file="activeMessage.file"
           :conversation-id="conversationId"
+          @job="onDeepJob"
         />
         <p v-if="!hasReport(activeMessage)" class="muted">
           Для цього повідомлення немає окремого звіту.

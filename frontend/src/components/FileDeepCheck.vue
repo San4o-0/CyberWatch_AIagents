@@ -3,10 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { api, errorMessage } from '../api/client'
 import type { FileJob, FileOptions } from '../api/types'
-import ReportCard from './ReportCard.vue'
 
-// conversationId: the chat the file was dropped into, so the deep result stays there too.
+// The options and the start button live in the report panel; the result itself is posted
+// to the chat through the `job` event (on start and on every poll), where there is room.
 const props = defineProps<{ file: File; conversationId?: string | null }>()
+const emit = defineEmits<{ job: [job: FileJob] }>()
 
 const POLL_MS = 10_000
 const MAX_POLL_MS = 25 * 60 * 1000
@@ -31,22 +32,6 @@ const canStart = computed(
     job.value?.status !== 'running',
 )
 
-const stateLabels: Record<string, string> = {
-  known: 'вже відомий VirusTotal',
-  uploading: 'надсилається…',
-  queued: 'аналізується…',
-  completed: 'готово',
-  submitted: 'запускається в ізольованій VM…',
-  reported: 'готово',
-  failed: 'помилка',
-  timeout: 'не встиг',
-}
-
-function stateText(state: string | null, requested: boolean): string {
-  if (!requested) return 'не надсилався'
-  return state ? (stateLabels[state] ?? state) : '—'
-}
-
 function stopPolling(): void {
   if (timer) clearTimeout(timer)
   timer = undefined
@@ -58,6 +43,7 @@ function schedulePoll(): void {
   timer = setTimeout(async () => {
     try {
       job.value = await api.fileJob(current.id)
+      emit('job', job.value)
     } catch (caught) {
       error.value = errorMessage(caught)
     }
@@ -78,6 +64,7 @@ async function start(): Promise<void> {
       sendTriage.value,
       props.conversationId ?? undefined,
     )
+    emit('job', job.value)
     startedAt = Date.now()
     schedulePoll()
   } catch (caught) {
@@ -112,7 +99,8 @@ onUnmounted(stopPolling)
     <h3>Глибока перевірка</h3>
     <p class="muted">
       Файл буде завантажено на сервер CyberWatch. Його розпакують і розберуть без запуску в
-      ізольованому контейнері без доступу в інтернет, а потім одразу видалять.
+      ізольованому контейнері без доступу в інтернет, а потім одразу видалять. Результат
+      з'явиться в чаті.
     </p>
 
     <label class="check-option">
@@ -148,77 +136,12 @@ onUnmounted(stopPolling)
     </button>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-    <template v-if="job">
-      <p v-if="job.reused" class="status-banner status-warn">
-        Цей файл ви вже перевіряли протягом години — показуємо ту саму перевірку, повторно
-        нікуди не надсилаємо.
-      </p>
-      <p class="status-banner" :class="job.status === 'running' ? 'status-warn' : 'status-ok'">
-        {{
-          job.status === 'running'
-            ? 'Сервіси ще аналізують файл — результат оновиться сам.'
-            : 'Глибоку перевірку завершено. Результат збережено в історії.'
-        }}
-      </p>
-
-      <dl class="deep-facts">
-        <div v-if="job.static.pe">
-          <dt>Програма</dt>
-          <dd>
-            {{ job.static.pe.machine }},
-            {{ job.static.pe.signed ? 'має цифровий підпис' : 'без цифрового підпису' }}
-            <template v-if="job.static.pe.packed">, запакована</template>
-          </dd>
-        </div>
-        <div v-if="job.static.archive">
-          <dt>Архів</dt>
-          <dd>
-            {{ job.static.archive.format }}, файлів:
-            {{ job.static.archive.members_total ?? job.static.members.length }}
-            <template v-if="job.static.archive.encrypted">
-              , захищений паролем
-              <template v-if="job.static.archive.password_used">
-                «{{ job.static.archive.password_used }}»
-              </template>
-            </template>
-          </dd>
-        </div>
-        <div>
-          <dt>VirusTotal</dt>
-          <dd>
-            {{ stateText(job.virustotal.state, job.virustotal.requested) }}
-            <template v-if="job.virustotal.malicious !== null">
-              · шкідливим вважають: {{ job.virustotal.malicious }}
-            </template>
-            ·
-            <a :href="job.virustotal.permalink" target="_blank" rel="noopener noreferrer">звіт</a>
-          </dd>
-        </div>
-        <div>
-          <dt>Пісочниця Triage</dt>
-          <dd>
-            {{ stateText(job.triage.state, job.triage.requested) }}
-            <template v-if="job.triage.score !== null"> · оцінка {{ job.triage.score }}/10</template>
-            <template v-if="job.triage.permalink">
-              ·
-              <a :href="job.triage.permalink" target="_blank" rel="noopener noreferrer">звіт</a>
-            </template>
-          </dd>
-        </div>
-      </dl>
-
-      <details v-if="job.static.members.length" class="deep-members">
-        <summary>Вміст архіву ({{ job.static.members.length }})</summary>
-        <ul>
-          <li v-for="member in job.static.members" :key="member.sha256 ?? member.name">
-            <code class="break-all">{{ member.name }}</code>
-            <span class="muted small"> · {{ member.size ?? '?' }} Б</span>
-          </li>
-        </ul>
-      </details>
-
-      <ReportCard :report="job.report" />
-    </template>
+    <p v-if="job" class="status-banner" :class="job.status === 'running' ? 'status-warn' : 'status-ok'">
+      {{
+        job.status === 'running'
+          ? 'Сервіси ще аналізують файл — повідомлення в чаті оновиться само.'
+          : 'Готово: результат у чаті та в історії.'
+      }}
+    </p>
   </section>
 </template>
