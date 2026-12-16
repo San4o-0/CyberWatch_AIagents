@@ -44,6 +44,9 @@ interface ChatMessage {
   // A file dropped into the chat: kept for the optional deep check in the report panel.
   file?: File
   sha256?: string
+  // What kind of result this is («Файл за хешем», «Глибока перевірка файлу»…): two results
+  // for the same file look alike, so the panel and the preview name them.
+  kind?: string
 }
 
 const examples = [
@@ -140,6 +143,8 @@ const labBusy = ref(false)
 const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
+const panelFlash = ref(false)
 let dragDepth = 0
 // Deep-check job id → chat message id: polling updates the same bubble instead of adding one.
 const deepMessageIds = new Map<string, number>()
@@ -184,6 +189,25 @@ function stopProgress(): void {
 function openReport(message: ChatMessage): void {
   activeMessage.value = message
   reportOpen.value = true
+  // Make the switch visible even when the newly opened report looks like the previous one.
+  void nextTick(() => {
+    if (panelRef.value) panelRef.value.scrollTop = 0
+    panelFlash.value = false
+    requestAnimationFrame(() => {
+      panelFlash.value = true
+      setTimeout(() => {
+        panelFlash.value = false
+      }, 700)
+    })
+  })
+}
+
+function kindOf(response: ChatResponse): string | undefined {
+  if (response.audit_report) return 'Аудит сайту'
+  if (response.report?.account_source) return 'Нікнейм'
+  if (response.report?.breach_source) return 'Витоки пошти'
+  if (response.report) return 'Перевірка'
+  return undefined
 }
 
 function closeReport(): void {
@@ -211,18 +235,19 @@ function previewTitle(message: ChatMessage): string {
 }
 
 function previewMeta(message: ChatMessage): string {
+  const prefix = message.kind ? `${message.kind} · ` : ''
   if (message.report) {
-    return `${message.report.findings.length} знахідок · ${message.report.sources.join(', ')}`
+    return `${prefix}${message.report.findings.length} знахідок · ${message.report.sources.join(', ')}`
   }
   if (message.auditReport) {
     const failed = message.auditReport.checks.filter((check) => check.status === 'fail').length
-    return `${message.auditReport.checks.length} перевірок, проблем: ${failed} · ${message.auditReport.sources.join(', ')}`
+    return `${prefix}${message.auditReport.checks.length} перевірок, проблем: ${failed} · ${message.auditReport.sources.join(', ')}`
   }
   if (message.labReport) {
     const total = message.labReport.total_alerts ?? message.labReport.alerts.length
-    return `${total} сповіщень, типів: ${message.labReport.alerts.length} · ZAP`
+    return `${prefix}${total} сповіщень, типів: ${message.labReport.alerts.length} · ZAP`
   }
-  return ''
+  return prefix.replace(/ · $/, '')
 }
 
 function showReport(message: ChatMessage): void {
@@ -244,6 +269,7 @@ function applyResponse(response: ChatResponse): void {
     scan: response.scan_result ?? undefined,
     status: response.status,
     target: response.target_display ?? undefined,
+    kind: kindOf(response),
   })
   showReport(message)
 }
@@ -294,6 +320,7 @@ async function handleFile(file: File): Promise<void> {
       target: response.target_display,
       file,
       sha256: response.sha256,
+      kind: 'Файл за хешем',
     })
     showReport(message)
   } catch (caught) {
@@ -327,6 +354,7 @@ function onDeepJob(job: FileJob): void {
     status,
     target: job.file_name,
     sha256: job.sha256,
+    kind: 'Глибока перевірка файлу',
   })
   deepMessageIds.set(job.id, message.id)
   showReport(message)
@@ -399,6 +427,7 @@ async function runLabScan(): Promise<void> {
       warnings: response.warnings,
       status: response.status,
       target: response.target_display,
+      kind: 'Повне сканування',
     })
     showReport(message)
   } catch (caught) {
@@ -779,10 +808,16 @@ onUnmounted(() => {
 
       <div v-if="reportOpen && isNarrow" class="report-backdrop" @click="closeReport"></div>
 
-      <aside v-if="activeMessage && reportOpen" class="report-panel" aria-label="Звіт">
+      <aside
+        v-if="activeMessage && reportOpen"
+        ref="panelRef"
+        class="report-panel"
+        :class="{ flash: panelFlash }"
+        aria-label="Звіт"
+      >
         <div class="report-panel-head">
           <div>
-            <p class="eyebrow">Звіт</p>
+            <p class="eyebrow">{{ activeMessage.kind || 'Звіт' }} · {{ activeMessage.time }}</p>
             <h2>{{ activeMessage.target || 'Результат перевірки' }}</h2>
           </div>
           <div class="report-panel-actions no-print">
@@ -1042,6 +1077,19 @@ onUnmounted(() => {
   border-radius: var(--radius);
   background: var(--card);
   box-shadow: var(--shadow);
+}
+
+.report-panel.flash {
+  animation: panel-flash 0.7s ease-out;
+}
+
+@keyframes panel-flash {
+  0% {
+    box-shadow: 0 0 0 3px var(--signal);
+  }
+  100% {
+    box-shadow: var(--shadow);
+  }
 }
 
 .report-panel-head {
