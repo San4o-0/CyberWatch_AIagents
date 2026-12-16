@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.analysis.domains import domain_label, registrable_domain
-from app.analysis.email_domains import is_disposable, provider_lookalike
+from app.analysis.email_domains import is_disposable, is_mail_provider, provider_lookalike
 from app.analysis.lookalike import lookalike_check
 from app.analysis.message_cues import MessageCue
 from app.analysis.risk_score import Impact, RiskSignal
@@ -288,7 +288,9 @@ def email_domain_signals(domain: str, dns_data: dict[str, Any] | None) -> list[R
     if is_disposable(domain):
         signals.append(_signal("email_disposable", "email_domain", Impact.LOW, {"domain": domain}))
     provider = provider_lookalike(domain)
-    brand = lookalike_check(domain) if provider is None else None
+    # gmail.com is Google's own domain, not a look-alike of it: a known provider is never
+    # compared with the brand list (brands.json also lists these as owned domains).
+    brand = lookalike_check(domain) if provider is None and not is_mail_provider(domain) else None
     if provider is not None or brand is not None:
         signals.append(
             _signal(

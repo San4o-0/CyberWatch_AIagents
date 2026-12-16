@@ -87,6 +87,11 @@ def is_disposable(domain: str) -> bool:
     return domain.lower() in DISPOSABLE_DOMAINS
 
 
+def is_mail_provider(domain: str) -> bool:
+    """A well-known mail provider's own domain: never an imitation of anything."""
+    return domain.lower() in MAIL_PROVIDERS
+
+
 def provider_lookalike(domain: str) -> str | None:
     candidate = domain.lower()
     if candidate in MAIL_PROVIDERS or len(candidate) < 7:

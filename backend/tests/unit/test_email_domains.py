@@ -26,6 +26,14 @@ def test_real_or_unrelated_domains_are_not_lookalikes(domain: str) -> None:
     assert provider_lookalike(domain) is None
 
 
+@pytest.mark.parametrize(
+    "domain", ["gmail.com", "Gmail.com", "outlook.com", "hotmail.com", "ukr.net"]
+)
+def test_known_mail_providers_raise_no_domain_signals(domain: str) -> None:
+    """Regression: gmail.com was reported as a look-alike of google.com."""
+    assert ids(domain) == []
+
+
 def test_disposable_domain() -> None:
     assert is_disposable("Mailinator.com")
     assert ids("mailinator.com") == ["email_disposable"]

@@ -13,6 +13,11 @@ def test_legitimate_brand_domain_is_not_flagged() -> None:
     assert lookalike_check("privatbank.ua") is None
     assert lookalike_check("login.privatbank.ua") is None
     assert lookalike_check("google.com") is None
+    # A brand's own mail domains are not imitations of that brand.
+    assert lookalike_check("gmail.com") is None
+    assert lookalike_check("googlemail.com") is None
+    assert lookalike_check("outlook.com") is None
+    assert lookalike_check("hotmail.com") is None
 
 
 def test_hyphen_and_digits_are_flagged() -> None:
