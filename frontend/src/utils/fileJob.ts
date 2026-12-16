@@ -57,8 +57,11 @@ export function deepCheckSummary(job: FileJob): string {
   }
   lines.push(`${virustotal}.`)
 
-  let triage = `Пісочниця Triage: ${stateText(job.triage.state, job.triage.requested)}`
-  if (job.triage.score !== null) triage += `, оцінка ${job.triage.score}/10`
-  lines.push(`${triage}.`)
+  // The sandbox is mentioned only when the file actually went there.
+  if (job.triage.requested) {
+    let triage = `Пісочниця Triage: ${stateText(job.triage.state, true)}`
+    if (job.triage.score !== null) triage += `, оцінка ${job.triage.score}/10`
+    lines.push(`${triage}.`)
+  }
   return lines.join(' ')
 }

@@ -116,15 +116,14 @@ onUnmounted(stopPolling)
       </span>
     </label>
 
-    <label class="check-option">
-      <input v-model="sendTriage" type="checkbox" :disabled="!options?.triage || uploading" />
+    <!-- The sandbox needs a key that tria.ge only grants with a researcher licence: the
+         option appears once the key is there, instead of a permanently disabled checkbox. -->
+    <label v-if="options?.triage" class="check-option">
+      <input v-model="sendTriage" type="checkbox" :disabled="uploading" />
       <span>
         <strong>Запустити в пісочниці Triage</strong> — файл відкриють в ізольованій віртуальній
         машині й запишуть, що він робить. У безкоштовній пісочниці tria.ge файл і звіт
         <strong>бачать усі, і видалити їх не можна</strong> — не надсилайте особисті документи.
-        <template v-if="options && !options.triage">
-          Недоступно: додайте <code>TRIAGE_API_KEY</code> у <code>mcp.env</code>.
-        </template>
       </span>
     </label>
 
