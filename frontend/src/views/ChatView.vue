@@ -541,7 +541,7 @@ onUnmounted(() => {
     </header>
 
     <div class="chat-shell" :class="{ 'with-report': hasActiveReport && reportOpen }">
-      <section class="chat-main">
+      <section class="chat-main" :class="{ 'with-consent': pendingActions.length || labOffer }">
         <div v-if="hasUserMessage" class="chat-topbar no-print">
           <div class="chat-topbar-title">
             <strong>Розмова</strong>
@@ -852,6 +852,34 @@ onUnmounted(() => {
   border-radius: var(--radius);
   background: var(--card);
   box-shadow: var(--shadow);
+}
+
+/* A consent card lives inside the chat: give the chat room for it and keep the card
+   compact, so the agent's reply above it stays in view. */
+.chat-main.with-consent {
+  height: min(84vh, 900px);
+}
+
+.chat-main :deep(.consent-card) {
+  padding: 12px 14px;
+}
+
+.chat-main :deep(.consent-head h3) {
+  font-size: 1.05rem;
+}
+
+.chat-main :deep(.consent-target) {
+  margin: 8px 0 6px;
+  padding: 6px 9px;
+}
+
+.chat-main :deep(.consent-explanation) {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+}
+
+.chat-main :deep(.consent-attestation) {
+  margin: 6px 0 8px;
 }
 
 .home-start-inline {
