@@ -16,19 +16,13 @@ export const router = createRouter({
       component: () => import('../views/ChatView.vue'),
       meta: { requiresAuth: true },
     },
+    // The old tool pages live on as entrances to the chat, which covers everything they did.
     {
       path: '/audit',
-      name: 'audit',
-      component: () => import('../views/AuditView.vue'),
-      meta: { requiresAuth: true },
+      redirect: { path: '/chat', query: { prompt: 'Зроби аудит сайту https://' } },
     },
-    {
-      path: '/scan',
-      alias: '/lab',
-      name: 'scan',
-      component: () => import('../views/LabView.vue'),
-      meta: { requiresAuth: true },
-    },
+    { path: '/scan', redirect: '/chat' },
+    { path: '/lab', redirect: '/chat' },
     {
       path: '/engagement',
       name: 'engagement',

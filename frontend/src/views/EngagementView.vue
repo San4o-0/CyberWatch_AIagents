@@ -1,26 +1,36 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { api, errorMessage } from '../api/client'
 import { auth } from '../auth'
 import type {
-  EngagementChatTurn,
   EngagementReport,
   EngagementStatus,
   EngagementSummary,
   LabReport,
   LabStatus,
 } from '../api/types'
+import ConfirmCard from '../components/ConfirmCard.vue'
+import EngagementReportCard from '../components/EngagementReportCard.vue'
+import LabReportCard from '../components/LabReportCard.vue'
+import {
+  LAB_SCAN_ATTESTATION,
+  LAB_SCAN_EXPLANATION,
+  POSTURE_CHECK_ATTESTATION,
+  POSTURE_CHECK_EXPLANATION,
+} from '../utils/consent'
+import { formatDate } from '../utils/format'
 
 type ScanMode = 'fast' | 'full'
 
 const statusInfo = ref<EngagementStatus | null>(null)
 const target = ref('')
-const confirmed = ref(false)
 const loading = ref(false)
 const error = ref('')
 const scanMode = ref<ScanMode>('fast')
+// The check the person asked for and has not confirmed yet; the card asks once per run.
+const pendingConfirm = ref<ScanMode | null>(null)
 const report = ref<EngagementReport | null>(null)
 const labReport = ref<LabReport | null>(null)
 const labStatus = ref<LabStatus | null>(null)
@@ -31,18 +41,6 @@ const runsLoading = ref(false)
 const advancedOpen = ref(false)
 const roeText = ref('')
 const manualRoe = ref(false)
-
-const chatMessages = ref<EngagementChatTurn[]>([])
-const chatInput = ref('')
-const chatLoading = ref(false)
-const chatError = ref('')
-const chatLog = ref<HTMLElement | null>(null)
-
-const suggestions = [
-  'Що виправити першим?',
-  'Поясни знахідки простими словами',
-  'Чи є критичні проблеми?',
-]
 
 function normalizeTarget(value: string): string {
   const trimmed = value.trim()
@@ -100,35 +98,14 @@ const fullReady = computed(
   () => labStatus.value?.enabled === true && labStatus.value?.zap_available === true,
 )
 const canRun = computed(() => {
-  if (!confirmed.value || loading.value || targetHost() === '') return false
+  if (loading.value || pendingConfirm.value !== null || targetHost() === '') return false
   if (scanMode.value === 'full') return fullReady.value
   return enabled.value && effectiveRoe.value !== null
 })
 
-const chatReport = computed<EngagementReport | LabReport | null>(
-  () => report.value ?? labReport.value,
+const chatPrompt = computed(() =>
+  labReport.value ? 'Що знайшов ZAP?' : 'Поясни результати останнього огляду сайту',
 )
-
-const counts = computed(() => {
-  const result = { high: 0, medium: 0, low: 0, info: 0 }
-  for (const finding of report.value?.findings ?? []) result[finding.severity] += 1
-  return result
-})
-
-const labCounts = computed(() => {
-  const result = { high: 0, medium: 0, low: 0, info: 0 }
-  for (const alert of labReport.value?.alerts ?? []) {
-    const risk = alert.risk.toLowerCase()
-    if (risk === 'high' || risk === 'medium' || risk === 'low') result[risk] += 1
-    else result.info += 1
-  }
-  return result
-})
-
-function alertSeverity(risk: string): 'high' | 'medium' | 'low' | 'info' {
-  const value = risk.toLowerCase()
-  return value === 'high' || value === 'medium' || value === 'low' ? value : 'info'
-}
 
 function resetRoe(): void {
   roeText.value = JSON.stringify(autoRoe(), null, 2)
@@ -179,6 +156,7 @@ async function loadLabStatus(): Promise<void> {
 function selectMode(mode: ScanMode): void {
   if (scanMode.value === mode) return
   scanMode.value = mode
+  pendingConfirm.value = null
   error.value = ''
   if (mode === 'full' && labStatus.value === null) void loadLabStatus()
 }
@@ -194,37 +172,20 @@ async function loadRuns(): Promise<void> {
   }
 }
 
-async function scrollChat(): Promise<void> {
-  await nextTick()
-  if (chatLog.value) chatLog.value.scrollTop = chatLog.value.scrollHeight
-}
-
-async function sendChat(preset?: string): Promise<void> {
-  const text = (preset ?? chatInput.value).trim()
-  if (!text || chatLoading.value) return
-  chatError.value = ''
-  chatMessages.value.push({ role: 'user', content: text })
-  chatInput.value = ''
-  chatLoading.value = true
-  void scrollChat()
-  try {
-    const history = chatMessages.value.slice(0, -1).slice(-10)
-    const response = await api.engagementChat(text, chatReport.value, history)
-    chatMessages.value.push({ role: 'assistant', content: response.reply })
-  } catch (caught) {
-    chatError.value = errorMessage(caught)
-  } finally {
-    chatLoading.value = false
-    void scrollChat()
-  }
-}
-
-async function runAssessment(): Promise<void> {
-  if (scanMode.value === 'full') {
-    await runFullScan()
-    return
-  }
+function requestRun(): void {
+  if (!canRun.value) return
   error.value = ''
+  pendingConfirm.value = scanMode.value
+}
+
+async function confirmRun(): Promise<void> {
+  const mode = pendingConfirm.value
+  pendingConfirm.value = null
+  if (mode === 'full') await runFullScan()
+  else if (mode === 'fast') await runPostureCheck()
+}
+
+async function runPostureCheck(): Promise<void> {
   const roe = effectiveRoe.value
   if (!roe) {
     error.value = 'RoE: некоректний JSON у розширених налаштуваннях.'
@@ -234,19 +195,8 @@ async function runAssessment(): Promise<void> {
   report.value = null
   labReport.value = null
   try {
-    const response = await api.runEngagement(roe, normalizeTarget(target.value), confirmed.value)
-    const result = response.report
-    if (result) {
-      report.value = result
-      chatMessages.value.push({
-        role: 'assistant',
-        content:
-          `Огляд завершено. Ризик: ${result.risk_level}. ` +
-          `Знайдено пунктів: ${result.findings.length}. ` +
-          'Запитайте, що виправити першим, або попросіть пояснити будь-яку знахідку.',
-      })
-      void scrollChat()
-    }
+    const response = await api.runEngagement(roe, normalizeTarget(target.value), true)
+    report.value = response.report
     await loadRuns()
   } catch (caught) {
     error.value = errorMessage(caught)
@@ -256,25 +206,13 @@ async function runAssessment(): Promise<void> {
 }
 
 async function runFullScan(): Promise<void> {
-  error.value = ''
-  if (!confirmed.value || !fullReady.value) return
+  if (!fullReady.value) return
   loading.value = true
   report.value = null
   labReport.value = null
   try {
     const response = await api.labScan(normalizeTarget(target.value), true)
-    const result = response.report
-    if (result) {
-      labReport.value = result
-      chatMessages.value.push({
-        role: 'assistant',
-        content:
-          `Повне сканування ZAP завершено. Ризик: ${result.risk_level}. ` +
-          `Типів проблем: ${result.alerts.length}. ` +
-          'Запитайте, що виправити першим, або попросіть пояснити будь-яке сповіщення.',
-      })
-      void scrollChat()
-    }
+    labReport.value = response.report
   } catch (caught) {
     error.value = errorMessage(caught)
   } finally {
@@ -288,11 +226,6 @@ async function openRun(id: string): Promise<void> {
     report.value = detail.report
     labReport.value = null
     target.value = detail.report.target
-    chatMessages.value.push({
-      role: 'assistant',
-      content: `Завантажено звіт ${detail.engagement_id} для ${detail.target_display}. Можете запитати про його знахідки.`,
-    })
-    void scrollChat()
   } catch (caught) {
     error.value = errorMessage(caught)
   }
@@ -307,21 +240,7 @@ async function deleteRun(id: string): Promise<void> {
   }
 }
 
-function formatDate(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('uk-UA')
-}
-
 onMounted(() => {
-  chatMessages.value = [
-    {
-      role: 'assistant',
-      content:
-        'Привіт! Я допоможу розібратися з безпекою вашого сайту. ' +
-        'Запустіть швидку оцінку або повне сканування, і я поясню знахідки ' +
-        'та підкажу, що виправити першим.',
-    },
-  ]
   void loadStatus()
   void loadRuns()
 })
@@ -331,347 +250,189 @@ onMounted(() => {
   <section>
     <header class="page-head">
       <div>
-        <p class="eyebrow">Безпека вашого сайту</p>
-        <h1>Оцінка сайту</h1>
+        <p class="eyebrow">Для власників сайтів</p>
+        <h1>Перевірити свій сайт</h1>
         <p class="muted">
-          Швидка оцінка — read-only огляд заголовків і cookies. Повне сканування — ZAP
-          active scan (SQLi, XSS, traversal) лише для сайту, на який маєте письмовий дозвіл.
+          Швидка оцінка — read-only огляд заголовків і cookies. Повне сканування — активний
+          скан ZAP (SQLi, XSS, traversal) лише для сайту, на який маєте письмовий дозвіл.
+          Питання про результат — у <RouterLink to="/chat">чаті</RouterLink>.
         </p>
       </div>
       <span class="soft-badge">{{ scanMode === 'full' ? 'ZAP active' : 'read-only' }}</span>
     </header>
 
-    <div class="engagement-grid">
-      <div class="engagement-main">
-        <section class="engagement-card setup-card">
-          <div v-if="statusInfo && !statusInfo.enabled" class="setup-disabled">
-            <h2>Оцінка вимкнена</h2>
-            <p class="muted">
-              Увімкніть <code>ENGAGEMENT_ENABLED=true</code> у <code>.env</code> і
-              перезапустіть backend.
-            </p>
-          </div>
+    <div class="engagement-main">
+      <section class="engagement-card setup-card">
+        <div v-if="statusInfo && !statusInfo.enabled" class="setup-disabled">
+          <h2>Оцінка вимкнена</h2>
+          <p class="muted">
+            Увімкніть <code>ENGAGEMENT_ENABLED=true</code> у <code>.env</code> і перезапустіть
+            backend.
+          </p>
+        </div>
 
-          <template v-else>
-            <div class="target-row">
-              <input
-                v-model="target"
-                type="text"
-                inputmode="url"
-                placeholder="https://your-site.example"
-                aria-label="URL сайту"
-                :disabled="loading"
-              />
-              <button class="primary-button" type="button" :disabled="!canRun" @click="runAssessment">
-                {{
-                  loading
-                    ? scanMode === 'full'
-                      ? 'ZAP сканує…'
-                      : 'Перевіряю…'
-                    : scanMode === 'full'
-                      ? 'Запустити повне сканування'
-                      : 'Перевірити сайт'
-                }}
-              </button>
-            </div>
-
-            <div class="mode-switch" role="tablist" aria-label="Режим перевірки">
-              <button
-                type="button"
-                :class="{ active: scanMode === 'fast' }"
-                :disabled="loading"
-                @click="selectMode('fast')"
-              >
-                Швидка оцінка
-              </button>
-              <button
-                type="button"
-                :class="{ active: scanMode === 'full' }"
-                :disabled="loading"
-                @click="selectMode('full')"
-              >
-                Повне сканування
-              </button>
-            </div>
-
-            <label class="check-option">
-              <input v-model="confirmed" type="checkbox" :disabled="loading" />
-              <span>
-                Я власник цього сайту або маю письмовий дозвіл на перевірку.
-              </span>
-            </label>
-
-            <p class="setup-note muted small">
-              <template v-if="scanMode === 'fast'">
-                <span v-if="targetHost()">Ціль: <strong>{{ targetHost() }}</strong> · </span>
-                3 read-only запити · заголовки, cookies, HTTPS, robots.txt і security.txt
-                <span v-if="manualRoe"> · ручні налаштування RoE</span>
-              </template>
-              <template v-else>
-                <span v-if="targetHost()">Ціль: <strong>{{ targetHost() }}</strong> · </span>
-                ZAP spider + active scan (SQLi, XSS, traversal, injection) · 2–4 хв ·
-                активний скан надсилає тестові payload-и · потрібен
-                <code>LAB_MODE=true</code> і запущений ZAP
-              </template>
-            </p>
-
-            <p
-              v-if="scanMode === 'full' && !labChecking && !fullReady"
-              class="warning-box setup-warning"
-            >
-              ZAP недоступний. Увімкніть <code>LAB_MODE=true</code> у <code>.env</code> і
-              запустіть:
-              <code>docker compose --profile lab up -d zap</code>, потім оновіть сторінку.
-            </p>
-
-            <details class="advanced" @toggle="onAdvancedToggle">
-              <summary>Розширені налаштування (RoE)</summary>
-              <p class="muted small">
-                Зазвичай це не потрібно: RoE генерується автоматично з URL.
-                <span v-if="advancedOpen && !parsedAdvanced" class="error">
-                  JSON некоректний.
-                </span>
-              </p>
-              <textarea
-                v-if="advancedOpen"
-                v-model="roeText"
-                class="roe-input"
-                rows="14"
-                spellcheck="false"
-                @input="manualRoe = true"
-              ></textarea>
-              <div v-if="advancedOpen" class="advanced-actions">
-                <button class="secondary-button" type="button" @click="resetRoe">
-                  Згенерувати заново
-                </button>
-                <button class="secondary-button" type="button" @click="useUrlAsTarget">
-                  Заповнити targets з URL
-                </button>
-              </div>
-            </details>
-
-            <p v-if="loading" class="status-banner" role="status">
+        <template v-else>
+          <div class="target-row">
+            <input
+              v-model="target"
+              type="text"
+              inputmode="url"
+              placeholder="https://your-site.example"
+              aria-label="URL сайту"
+              :disabled="loading"
+            />
+            <button class="primary-button" type="button" :disabled="!canRun" @click="requestRun">
               {{
-                scanMode === 'full'
-                  ? 'ZAP виконує spider та active scan. Це може зайняти 2–4 хвилини.'
-                  : 'Виконую scoped-запити. Це зазвичай кілька секунд.'
+                loading
+                  ? scanMode === 'full'
+                    ? 'ZAP сканує…'
+                    : 'Перевіряю…'
+                  : scanMode === 'full'
+                    ? 'Запустити повне сканування'
+                    : 'Перевірити сайт'
               }}
-            </p>
-            <p v-if="error" class="error" role="alert">{{ error }}</p>
-          </template>
-        </section>
-
-        <section v-if="report" class="engagement-card">
-          <div class="result-head">
-            <div>
-              <p class="eyebrow">{{ report.engagement_id }} · {{ report.mode }}</p>
-              <h2>{{ report.target }}</h2>
-              <p class="muted small">
-                {{ report.final_url }} · HTTP {{ report.base_status }} ·
-                {{ report.requests_used }}/{{ report.requests_limit }} запитів
-              </p>
-            </div>
-            <span class="risk-pill" :class="`risk-${report.risk_level}`">
-              Ризик: {{ report.risk_level }}
-            </span>
-          </div>
-
-          <div class="result-badges">
-            <span class="source-tag sev-high">high {{ counts.high }}</span>
-            <span class="source-tag sev-medium">medium {{ counts.medium }}</span>
-            <span class="source-tag sev-low">low {{ counts.low }}</span>
-            <button
-              class="link-button"
-              type="button"
-              @click="sendChat('Поясни знахідки цього огляду простими словами')"
-            >
-              Запитати агента про цей звіт
             </button>
           </div>
 
-          <div v-if="report.findings.length" class="findings-list">
-            <article
-              v-for="finding in report.findings"
-              :key="finding.id"
-              class="finding-card"
-              :class="`finding-${finding.severity}`"
+          <div class="mode-switch" role="tablist" aria-label="Режим перевірки">
+            <button
+              type="button"
+              :class="{ active: scanMode === 'fast' }"
+              :disabled="loading"
+              @click="selectMode('fast')"
             >
-              <div class="finding-head">
-                <strong>{{ finding.title }}</strong>
-                <span class="severity">{{ finding.severity }}</span>
-              </div>
-              <p class="muted small">{{ finding.details }}</p>
-              <p class="finding-fix"><strong>Що зробити:</strong> {{ finding.fix }}</p>
-            </article>
+              Швидка оцінка
+            </button>
+            <button
+              type="button"
+              :class="{ active: scanMode === 'full' }"
+              :disabled="loading"
+              @click="selectMode('full')"
+            >
+              Повне сканування
+            </button>
           </div>
-          <p v-else class="empty-result muted">Проблем у межах posture-огляду не виявлено.</p>
 
-          <details class="probes">
-            <summary>Додаткові перевірки ({{ report.probes.length }})</summary>
-            <ul>
-              <li v-for="probe in report.probes" :key="probe.path">
-                <code>{{ probe.path }}</code> → {{ probe.status ?? 'помилка' }}
-                <template v-if="probe.note"> — {{ probe.note }}</template>
-              </li>
-              <li v-if="report.probes.length === 0" class="muted">Не виконувались.</li>
-            </ul>
+          <p class="setup-note muted small">
+            <template v-if="scanMode === 'fast'">
+              <span v-if="targetHost()">Ціль: <strong>{{ targetHost() }}</strong> · </span>
+              3 read-only запити · заголовки, cookies, HTTPS, robots.txt і security.txt
+              <span v-if="manualRoe"> · ручні налаштування RoE</span>
+            </template>
+            <template v-else>
+              <span v-if="targetHost()">Ціль: <strong>{{ targetHost() }}</strong> · </span>
+              ZAP spider + active scan (SQLi, XSS, traversal, injection) · 2–4 хв · потрібен
+              <code>LAB_MODE=true</code> і запущений ZAP
+            </template>
+          </p>
+
+          <p
+            v-if="scanMode === 'full' && !labChecking && !fullReady"
+            class="warning-box setup-warning"
+          >
+            ZAP недоступний. Увімкніть <code>LAB_MODE=true</code> у <code>.env</code> і
+            запустіть: <code>docker compose --profile lab up -d zap</code>, потім оновіть
+            сторінку.
+          </p>
+
+          <ConfirmCard
+            v-if="pendingConfirm === 'full'"
+            icon="⚡"
+            eyebrow="Потрібне підтвердження"
+            title="Запустити повне сканування?"
+            :target="normalizeTarget(target)"
+            :explanation="LAB_SCAN_EXPLANATION"
+            :attestation="LAB_SCAN_ATTESTATION"
+            confirm-label="Запустити сканування"
+            cancel-label="Не запускати"
+            note="Без підтвердження нічого не запускається."
+            @confirm="confirmRun"
+            @cancel="pendingConfirm = null"
+          />
+          <ConfirmCard
+            v-else-if="pendingConfirm === 'fast'"
+            title="Перевірити цей сайт?"
+            :target="normalizeTarget(target)"
+            :explanation="POSTURE_CHECK_EXPLANATION"
+            :attestation="POSTURE_CHECK_ATTESTATION"
+            confirm-label="Перевірити"
+            @confirm="confirmRun"
+            @cancel="pendingConfirm = null"
+          />
+
+          <details class="advanced" @toggle="onAdvancedToggle">
+            <summary>Розширені налаштування (RoE)</summary>
+            <p class="muted small">
+              Зазвичай це не потрібно: RoE генерується автоматично з URL.
+              <span v-if="advancedOpen && !parsedAdvanced" class="error">JSON некоректний.</span>
+            </p>
+            <textarea
+              v-if="advancedOpen"
+              v-model="roeText"
+              class="roe-input"
+              rows="14"
+              spellcheck="false"
+              @input="manualRoe = true"
+            ></textarea>
+            <div v-if="advancedOpen" class="advanced-actions">
+              <button class="secondary-button" type="button" @click="resetRoe">
+                Згенерувати заново
+              </button>
+              <button class="secondary-button" type="button" @click="useUrlAsTarget">
+                Заповнити targets з URL
+              </button>
+            </div>
           </details>
 
-          <p class="muted small break-all ledger-line">
-            Ledger: {{ report.ledger_records }} записів · head
-            <code>{{ report.ledger_head }}</code>
+          <p v-if="loading" class="status-banner" role="status">
+            {{
+              scanMode === 'full'
+                ? 'ZAP виконує spider та active scan. Це може зайняти 2–4 хвилини.'
+                : 'Виконую scoped-запити. Це зазвичай кілька секунд.'
+            }}
           </p>
-          <p class="muted small">{{ report.limitations }}</p>
-        </section>
+          <p v-if="error" class="error" role="alert">{{ error }}</p>
+        </template>
+      </section>
 
-        <section v-if="labReport" class="engagement-card">
-          <div class="result-head">
-            <div>
-              <p class="eyebrow">ZAP · повне сканування</p>
-              <h2>{{ labReport.target }}</h2>
-              <p class="muted small">{{ labReport.summary }}</p>
-            </div>
-            <span class="risk-pill" :class="`risk-${labReport.risk_level}`">
-              Ризик: {{ labReport.risk_level }}
-            </span>
-          </div>
+      <template v-if="report">
+        <EngagementReportCard :report="report" />
+        <p class="muted small discuss-line">
+          <RouterLink :to="{ path: '/chat', query: { prompt: chatPrompt } }">
+            Обговорити в чаті →
+          </RouterLink>
+          Наприклад: «Що виправити першим?» або «Чи є критичні проблеми?».
+        </p>
+      </template>
 
-          <div class="result-badges">
-            <span class="source-tag sev-high">high {{ labCounts.high }}</span>
-            <span class="source-tag sev-medium">medium {{ labCounts.medium }}</span>
-            <span class="source-tag sev-low">low {{ labCounts.low }}</span>
-            <button
-              class="link-button"
-              type="button"
-              @click="sendChat('Поясни результати повного сканування простими словами')"
-            >
-              Запитати агента про цей звіт
+      <LabReportCard v-if="labReport" :report="labReport" />
+
+      <details class="engagement-card history-card">
+        <summary>Історія оглядів ({{ runs.length }})</summary>
+        <p v-if="runsLoading" class="muted small">Завантажую…</p>
+        <div v-else-if="runs.length" class="history-list">
+          <div v-for="item in runs" :key="item.id" class="history-row">
+            <button class="history-open" type="button" @click="openRun(item.id)">
+              <strong>{{ item.engagement_id }}</strong>
+              <span class="muted small">{{ item.target_display }}</span>
             </button>
+            <span class="muted small">{{ item.risk_level }} · {{ formatDate(item.created_at) }}</span>
+            <button class="link-button" type="button" @click="deleteRun(item.id)">Видалити</button>
           </div>
-
-          <p v-if="labReport.explanation" class="lab-explanation">
-            {{ labReport.explanation }}
-          </p>
-
-          <div v-if="labReport.alerts.length" class="findings-list">
-            <article
-              v-for="(alert, index) in labReport.alerts"
-              :key="`${alert.plugin_id ?? alert.name}-${index}`"
-              class="finding-card"
-              :class="`finding-${alertSeverity(alert.risk)}`"
-            >
-              <div class="finding-head">
-                <strong>{{ alert.name }}</strong>
-                <span class="severity">{{ alert.risk }}</span>
-              </div>
-              <p v-if="alert.parameter" class="muted small">Параметр: {{ alert.parameter }}</p>
-              <p v-if="alert.description" class="muted small">{{ alert.description }}</p>
-              <p v-if="alert.solution" class="finding-fix">
-                <strong>Що зробити:</strong> {{ alert.solution }}
-              </p>
-              <p v-if="alert.url" class="muted small break-all">{{ alert.url }}</p>
-            </article>
-          </div>
-          <p v-else class="empty-result muted">
-            ZAP не повернув сповіщень. Це не гарантує відсутності вразливостей.
-          </p>
-
-          <p class="muted small">{{ labReport.limitations }}</p>
-          <p class="muted small">
-            Історія ZAP-сканів — у <RouterLink to="/history">Історії</RouterLink>, вкладка
-            «ZAP-скани».
-          </p>
-        </section>
-
-        <details class="engagement-card history-card">
-          <summary>Історія перевірок ({{ runs.length }})</summary>
-          <p v-if="runsLoading" class="muted small">Завантажую…</p>
-          <div v-else-if="runs.length" class="history-list">
-            <div v-for="item in runs" :key="item.id" class="history-row">
-              <button class="history-open" type="button" @click="openRun(item.id)">
-                <strong>{{ item.engagement_id }}</strong>
-                <span class="muted small">{{ item.target_display }}</span>
-              </button>
-              <span class="muted small">{{ item.risk_level }} · {{ formatDate(item.created_at) }}</span>
-              <button class="link-button" type="button" @click="deleteRun(item.id)">Видалити</button>
-            </div>
-          </div>
-          <p v-else class="muted small">Ще немає перевірок.</p>
-        </details>
-      </div>
-
-      <aside class="engagement-chat engagement-card">
-        <div class="chat-head">
-          <div>
-            <p class="eyebrow">AI-агент</p>
-            <h2>Запитайте про сайт</h2>
-          </div>
-          <span class="status-dot status-dot-ok" aria-hidden="true"></span>
         </div>
-
-        <div ref="chatLog" class="chat-log" aria-live="polite">
-          <div
-            v-for="(message, index) in chatMessages"
-            :key="index"
-            class="chat-bubble"
-            :class="message.role"
-          >
-            {{ message.content }}
-          </div>
-          <div v-if="chatLoading" class="chat-bubble assistant muted">Думаю…</div>
-        </div>
-
-        <div class="chat-suggestions">
-          <button
-            v-for="suggestion in suggestions"
-            :key="suggestion"
-            class="chat-suggestion"
-            type="button"
-            :disabled="chatLoading"
-            @click="sendChat(suggestion)"
-          >
-            {{ suggestion }}
-          </button>
-        </div>
-
-        <p v-if="chatError" class="error" role="alert">{{ chatError }}</p>
-
-        <div class="chat-composer">
-          <input
-            v-model="chatInput"
-            type="text"
-            placeholder="Напишіть питання про безпеку сайту…"
-            aria-label="Питання агенту"
-            :disabled="chatLoading"
-            @keyup.enter="sendChat()"
-          />
-          <button
-            class="primary-button"
-            type="button"
-            :disabled="chatLoading || !chatInput.trim()"
-            @click="sendChat()"
-          >
-            Надіслати
-          </button>
-        </div>
-      </aside>
+        <p v-else class="muted small">Ще немає оглядів.</p>
+      </details>
     </div>
   </section>
 </template>
 
 <style scoped>
-.engagement-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 0.95fr);
-  gap: 22px;
-  align-items: start;
-}
-
 .engagement-main {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  width: min(960px, 100%);
 }
 
 .engagement-card {
@@ -701,8 +462,7 @@ onMounted(() => {
 }
 
 .engagement-card input[type='text'],
-.engagement-card textarea,
-.chat-composer input {
+.engagement-card textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: rgba(250, 247, 239, 0.65);
@@ -713,8 +473,7 @@ onMounted(() => {
 }
 
 .engagement-card input[type='text']:focus,
-.engagement-card textarea:focus,
-.chat-composer input:focus {
+.engagement-card textarea:focus {
   border-color: var(--signal);
   box-shadow: 0 0 0 3px rgba(217, 79, 43, 0.13);
 }
@@ -761,21 +520,12 @@ onMounted(() => {
   line-height: 1.5;
 }
 
-.lab-explanation {
-  margin: 12px 0;
-  padding-left: 12px;
-  border-left: 3px solid var(--signal);
-  white-space: pre-line;
-  color: var(--ink-2);
-}
-
 .advanced {
   border-top: 1px dashed var(--line);
   padding-top: 12px;
 }
 
 .advanced summary,
-.probes summary,
 .history-card summary {
   cursor: pointer;
   color: var(--ink-2);
@@ -798,128 +548,8 @@ onMounted(() => {
   margin-top: 10px;
 }
 
-.result-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.result-head h2 {
-  margin: 2px 0 4px;
-  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
-  word-break: break-all;
-}
-
-.risk-pill {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  text-transform: uppercase;
-}
-
-.risk-high {
-  color: #b42318;
-  border-color: #b42318;
-}
-
-.risk-medium {
-  color: #b54708;
-  border-color: #b54708;
-}
-
-.risk-low {
-  color: #175cd3;
-  border-color: #175cd3;
-}
-
-.result-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin: 12px 0 16px;
-}
-
-.sev-high {
-  color: #b42318;
-  border-color: #b42318;
-}
-
-.sev-medium {
-  color: #b54708;
-  border-color: #b54708;
-}
-
-.sev-low {
-  color: #175cd3;
-  border-color: #175cd3;
-}
-
-.findings-list {
-  display: grid;
-  gap: 10px;
-}
-
-.finding-card {
-  border: 1px solid var(--line);
-  border-left-width: 4px;
-  border-radius: var(--radius);
-  padding: 12px 14px;
-}
-
-.finding-high {
-  border-left-color: #b42318;
-}
-
-.finding-medium {
-  border-left-color: #b54708;
-}
-
-.finding-low {
-  border-left-color: #175cd3;
-}
-
-.finding-info {
-  border-left-color: var(--line-strong);
-}
-
-.finding-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-
-.severity {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.finding-fix {
-  margin: 6px 0 0;
-  font-size: 0.92rem;
-}
-
-.probes {
-  margin-top: 14px;
-  border-top: 1px dashed var(--line);
-  padding-top: 12px;
-}
-
-.probes ul {
-  margin: 8px 0 0;
-  padding-left: 18px;
-}
-
-.ledger-line {
-  margin-top: 14px;
+.discuss-line {
+  margin: -6px 0 0 4px;
 }
 
 .history-card {
@@ -956,109 +586,6 @@ onMounted(() => {
 
 .history-open span {
   word-break: break-all;
-}
-
-.engagement-chat {
-  position: sticky;
-  top: 88px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.chat-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.chat-head h2 {
-  margin: 2px 0 0;
-  font-size: 1.25rem;
-}
-
-.chat-log {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  min-height: 160px;
-  max-height: 430px;
-  padding: 3px;
-}
-
-.chat-bubble {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--paper-2);
-  color: var(--ink);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  max-width: 92%;
-}
-
-.chat-bubble.assistant {
-  align-self: flex-start;
-}
-
-.chat-bubble.user {
-  align-self: flex-end;
-  background: rgba(217, 79, 43, 0.08);
-  border-color: rgba(217, 79, 43, 0.35);
-}
-
-.chat-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chat-suggestion {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--paper-2);
-  color: var(--ink-2);
-  padding: 5px 8px;
-  font-size: 0.78rem;
-  cursor: pointer;
-  text-align: left;
-}
-
-.chat-suggestion:hover {
-  border-color: var(--signal);
-  color: var(--ink);
-}
-
-.chat-composer {
-  display: flex;
-  gap: 8px;
-}
-
-.chat-composer input {
-  flex: 1;
-  min-width: 0;
-}
-
-.empty-result {
-  padding: 12px 0;
-}
-
-@media (max-width: 980px) {
-  .engagement-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .engagement-chat {
-    position: static;
-    max-height: none;
-  }
-
-  .chat-log {
-    max-height: 360px;
-  }
 }
 
 @media (max-width: 560px) {

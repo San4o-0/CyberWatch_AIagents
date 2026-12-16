@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
         <a href="#product" @click.prevent="scrollTo('product')">Продукт</a>
         <a href="#demo" @click.prevent="scrollTo('demo')">Живий звіт</a>
         <a href="#method" @click.prevent="scrollTo('method')">Метод</a>
-        <RouterLink to="/tips">Гігієна</RouterLink>
+        <RouterLink to="/tips">Поради</RouterLink>
       </nav>
 
       <div class="header-actions">
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
       <a href="#product" @click.prevent="scrollTo('product')">Продукт</a>
       <a href="#demo" @click.prevent="scrollTo('demo')">Живий звіт</a>
       <a href="#method" @click.prevent="scrollTo('method')">Метод</a>
-      <RouterLink to="/tips" @click="closeMenu">Гігієна</RouterLink>
+      <RouterLink to="/tips" @click="closeMenu">Поради</RouterLink>
       <RouterLink v-if="!isAuthenticated" to="/login" @click="closeMenu">Увійти</RouterLink>
       <RouterLink v-else to="/history" @click="closeMenu">Історія</RouterLink>
       <RouterLink class="button" :to="appEntry" @click="closeMenu">
@@ -542,8 +542,8 @@ onBeforeUnmount(() => {
       <nav class="footer-nav" aria-label="Футер">
         <a href="#product" @click.prevent="scrollTo('product')">Продукт</a>
         <a href="#demo" @click.prevent="scrollTo('demo')">Живий звіт</a>
-        <RouterLink to="/scan">Сканер</RouterLink>
-        <RouterLink to="/tips">Гігієна</RouterLink>
+        <RouterLink to="/chat">Чат</RouterLink>
+        <RouterLink to="/tips">Поради</RouterLink>
         <RouterLink :to="appEntry">Застосунок</RouterLink>
       </nav>
       <div class="footer-meta">

@@ -2,9 +2,10 @@
 import { computed } from 'vue'
 
 import type { PendingAction } from '../api/types'
+import ConfirmCard from './ConfirmCard.vue'
 
 const props = defineProps<{ action: PendingAction; busy?: boolean }>()
-defineEmits<{ confirm: [id: string]; cancel: [id: string] }>()
+const emit = defineEmits<{ confirm: [id: string]; cancel: [id: string] }>()
 
 const toolName = computed(() =>
   props.action.tool === 'urlscan_submit' ? 'URLScan' : 'VirusTotal',
@@ -25,58 +26,41 @@ const expires = computed(() => {
     return ''
   }
 })
+
+const meta = computed(() => [
+  { label: 'Сервіс', value: toolName.value },
+  ...(expires.value ? [{ label: 'Дійсне до', value: expires.value }] : []),
+])
+
+const explanation = computed(() =>
+  polling.value
+    ? `${toolName.value} ще обробляє посилання. Ідентифікатор сканування збережено, тому дочитування не запускає нове сканування.`
+    : props.action.explanation,
+)
+
+const confirmLabel = computed(() => {
+  if (props.busy) return polling.value ? 'Дочитую…' : 'Виконую…'
+  return polling.value ? 'Дочитати результат' : 'Підтвердити'
+})
 </script>
 
 <template>
-  <article class="consent-card">
-    <header class="consent-head">
-      <span class="consent-icon" aria-hidden="true">{{ polling ? '…' : '!' }}</span>
-      <div>
-        <p class="eyebrow">{{ polling ? 'Сканування ще триває' : 'Потрібна ваша згода' }}</p>
-        <h3>{{ polling ? 'Результат ще не готовий' : 'Відправити посилання на сканування?' }}</h3>
-      </div>
-    </header>
-
-    <p class="consent-target">{{ action.target_display }}</p>
-    <p v-if="polling" class="consent-explanation">
-      {{ toolName }} ще обробляє посилання. Ідентифікатор сканування збережено, тому
-      дочитування не запускає нове сканування.
-    </p>
-    <p v-else class="consent-explanation">{{ action.explanation }}</p>
-
-    <dl class="consent-meta">
-      <div>
-        <dt>Сервіс</dt>
-        <dd>{{ toolName }}</dd>
-      </div>
-      <div v-if="expires">
-        <dt>Дійсне до</dt>
-        <dd>{{ expires }}</dd>
-      </div>
-    </dl>
-
-    <div class="button-row">
-      <button
-        class="primary-button"
-        type="button"
-        :disabled="busy"
-        @click="$emit('confirm', action.id)"
-      >
-        <template v-if="busy">{{ polling ? 'Дочитую…' : 'Виконую…' }}</template>
-        <template v-else>{{ polling ? 'Дочитати результат' : 'Підтвердити' }}</template>
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="busy"
-        @click="$emit('cancel', action.id)"
-      >
-        {{ polling ? 'Не чекати' : 'Скасувати' }}
-      </button>
-    </div>
-    <p v-if="!polling" class="muted small">
-      Без підтвердження посилання не надсилається. Повторне підтвердження не створює друге
-      сканування.
-    </p>
-  </article>
+  <ConfirmCard
+    :icon="polling ? '…' : '!'"
+    :eyebrow="polling ? 'Сканування ще триває' : 'Потрібна ваша згода'"
+    :title="polling ? 'Результат ще не готовий' : 'Відправити посилання на сканування?'"
+    :target="action.target_display"
+    :explanation="explanation"
+    :meta="meta"
+    :busy="busy"
+    :confirm-label="confirmLabel"
+    :cancel-label="polling ? 'Не чекати' : 'Скасувати'"
+    :note="
+      polling
+        ? ''
+        : 'Без підтвердження посилання не надсилається. Повторне підтвердження не створює друге сканування.'
+    "
+    @confirm="emit('confirm', action.id)"
+    @cancel="emit('cancel', action.id)"
+  />
 </template>

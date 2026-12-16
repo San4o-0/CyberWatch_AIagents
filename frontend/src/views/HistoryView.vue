@@ -20,6 +20,7 @@ import LabReportCard from '../components/LabReportCard.vue'
 import ReportCard from '../components/ReportCard.vue'
 import RiskBadge from '../components/RiskBadge.vue'
 import UsernameCard from '../components/UsernameCard.vue'
+import { formatDate } from '../utils/format'
 
 type Tab = 'checks' | 'engagements' | 'audits' | 'lab'
 
@@ -54,19 +55,9 @@ const counts = computed(() => ({
   lab: labScans.value.length,
 }))
 
-function formatDate(value: string): string {
-  try {
-    return new Date(value).toLocaleString('uk-UA', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return value
-  }
-}
+// Kept out of the template: a `//` inside a template expression breaks vue-tsc's generated
+// code for the rest of the file.
+const auditInChat = { path: '/chat', query: { prompt: 'Зроби аудит сайту https://' } }
 
 function clearSelection(): void {
   selectedCheck.value = null
@@ -227,8 +218,8 @@ onUnmounted(() => {
         <p class="eyebrow">Особистий журнал</p>
         <h1>Мої перевірки</h1>
         <p class="muted">
-          Тут зберігаються лише ваші дані: перевірки, оцінки сайту, пасивні аудити
-          й ZAP-скани.
+          Тут зберігаються лише ваші дані: перевірки з чату, огляди й аудити сайтів і повні
+          сканування.
         </p>
       </div>
       <button class="secondary-button" type="button" :disabled="loading" @click="load">
@@ -251,7 +242,7 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'engagements'"
       >
-        Оцінки <span>{{ counts.engagements }}</span>
+        Огляди сайту <span>{{ counts.engagements }}</span>
       </button>
       <button
         class="history-tab"
@@ -259,7 +250,7 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'audits'"
       >
-        Аудити <span>{{ counts.audits }}</span>
+        Аудити сайту <span>{{ counts.audits }}</span>
       </button>
       <button
         class="history-tab"
@@ -267,7 +258,7 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'lab'"
       >
-        ZAP-скани <span>{{ counts.lab }}</span>
+        Повні сканування <span>{{ counts.lab }}</span>
       </button>
     </div>
 
@@ -308,12 +299,12 @@ onUnmounted(() => {
       <div v-else-if="activeTab === 'engagements'">
         <div v-if="engagements.length === 0" class="empty-state">
           <span class="empty-icon" aria-hidden="true">◈</span>
-          <h2>Оцінок ще немає</h2>
+          <h2>Оглядів ще немає</h2>
           <p class="muted">
-            Запустіть швидку оцінку на сторінці «Оцінка сайту». Повні ZAP-скани
-            зберігаються в сусідній вкладці «ZAP-скани».
+            Запустіть швидку оцінку на сторінці «Для власників сайтів». Повні сканування
+            зберігаються в сусідній вкладці.
           </p>
-          <RouterLink class="primary-button" to="/engagement">Перейти до оцінки</RouterLink>
+          <RouterLink class="primary-button" to="/engagement">Для власників сайтів</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="item in engagements" :key="item.id" class="history-item">
@@ -342,8 +333,8 @@ onUnmounted(() => {
         <div v-if="audits.length === 0" class="empty-state">
           <span class="empty-icon" aria-hidden="true">◇</span>
           <h2>Аудитів ще немає</h2>
-          <p class="muted">Перейдіть у вкладку «Аудит сайту» і перевірте перший домен.</p>
-          <RouterLink class="primary-button" to="/audit">Перейти до аудиту</RouterLink>
+          <p class="muted">Напишіть у чаті «Зроби аудит https://…» — звіт з'явиться тут.</p>
+          <RouterLink class="primary-button" :to="auditInChat">Зробити аудит у чаті</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="audit in audits" :key="audit.id" class="history-item">
@@ -371,16 +362,17 @@ onUnmounted(() => {
       <div v-else>
         <div v-if="labScans.length === 0" class="empty-state">
           <span class="empty-icon" aria-hidden="true">△</span>
-          <h2>ZAP-сканів ще немає</h2>
+          <h2>Повних сканувань ще немає</h2>
           <p class="muted">
-            Запустіть повне сканування на сторінці «Оцінка сайту» — результат з’явиться тут.
+            Напишіть у чаті «Запусти повне сканування https://…» або скористайтесь сторінкою
+            «Для власників сайтів» — результат з’явиться тут.
           </p>
-          <RouterLink class="primary-button" to="/engagement">Перейти до оцінки</RouterLink>
+          <RouterLink class="primary-button" to="/engagement">Для власників сайтів</RouterLink>
         </div>
         <ul v-else class="history-list">
           <li v-for="scan in labScans" :key="scan.id" class="history-item">
             <button class="history-main" type="button" @click="openLab(scan)">
-              <span class="history-kind">ZAP</span>
+              <span class="history-kind">Скан</span>
               <span class="history-target">{{ scan.target_display }}</span>
               <span class="history-date">{{ formatDate(scan.created_at) }}</span>
             </button>
@@ -439,7 +431,7 @@ onUnmounted(() => {
           <AuditReportCard :report="selectedAudit.report" :target="selectedAudit.target_display" />
         </template>
         <template v-else-if="selectedLab">
-          <p class="eyebrow">ZAP-скан · {{ formatDate(selectedLab.created_at) }}</p>
+          <p class="eyebrow">Повне сканування · {{ formatDate(selectedLab.created_at) }}</p>
           <LabReportCard :report="selectedLab.report" :target="selectedLab.target_display" />
         </template>
       </div>

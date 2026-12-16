@@ -138,9 +138,11 @@ function printReport(): void {
         </span>
       </h3>
       <p style="white-space: pre-line">{{ report.explanation }}</p>
-      <p class="muted small">
-        Можна продовжити в чаті: «Поясни результати мого останнього скану» або «Як виправити
-        SQL injection?».
+      <p class="muted small no-print">
+        <RouterLink :to="{ path: '/chat', query: { prompt: 'Що знайшов ZAP?' } }">
+          Обговорити в чаті →
+        </RouterLink>
+        Наприклад: «Що виправити першим?» або «Як виправити SQL injection?».
       </p>
     </section>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError, api, errorMessage } from '../api/client'
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '../api/types'
 import AuditReportCard from '../components/AuditReportCard.vue'
 import BreachCard from '../components/BreachCard.vue'
+import ConfirmCard from '../components/ConfirmCard.vue'
 import ConsentCard from '../components/ConsentCard.vue'
 import FileDeepCheck from '../components/FileDeepCheck.vue'
 import LabReportCard from '../components/LabReportCard.vue'
@@ -22,6 +24,8 @@ import RiskBadge from '../components/RiskBadge.vue'
 import ScanResultCard from '../components/ScanResult.vue'
 import UsernameCard from '../components/UsernameCard.vue'
 import { fingerprintFile } from '../fileFingerprint'
+import { LAB_SCAN_ATTESTATION, LAB_SCAN_EXPLANATION } from '../utils/consent'
+import { formatSize } from '../utils/format'
 
 interface ChatMessage {
   id: number
@@ -108,6 +112,9 @@ const CHAT_HINT = 'Зазвичай це займає до 15 секунд, зі
 const greeting =
   'Вітаю! Надішліть посилання, SMS, пошту, нікнейм або файл — перевірю в доступних джерелах і поясню простими словами.'
 
+const route = useRoute()
+const router = useRouter()
+
 let nextId = 1
 let progressTimer: ReturnType<typeof setInterval> | undefined
 let mediaQuery: MediaQueryList | null = null
@@ -127,7 +134,6 @@ const isNarrow = ref(false)
 const progressStages = ref<string[]>(chatStages)
 const progressHint = ref(CHAT_HINT)
 const labOffer = ref<{ target: string } | null>(null)
-const labConsent = ref(false)
 const labBusy = ref(false)
 const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -136,6 +142,7 @@ let dragDepth = 0
 
 const hasUserMessage = computed(() => messages.value.some((message) => message.role === 'user'))
 const hasActiveReport = computed(() => activeMessage.value !== null)
+const reportCount = computed(() => messages.value.filter(hasReport).length)
 
 function addMessage(message: Omit<ChatMessage, 'id' | 'time'>): ChatMessage {
   const item: ChatMessage = {
@@ -224,7 +231,6 @@ function applyResponse(response: ChatResponse): void {
   conversationId.value = response.conversation_id
   pendingActions.value = response.pending_actions
   labOffer.value = response.lab_offer ?? null
-  labConsent.value = false
   const message = addMessage({
     role: 'assistant',
     text: response.reply,
@@ -253,12 +259,6 @@ function newId(): string {
 function ensureConversationId(): string {
   if (!conversationId.value) conversationId.value = newId()
   return conversationId.value
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`
-  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`
 }
 
 async function handleFile(file: File): Promise<void> {
@@ -347,7 +347,7 @@ function insertPrompt(text: string): void {
 
 async function runLabScan(): Promise<void> {
   const offer = labOffer.value
-  if (!offer || !labConsent.value || labBusy.value || loading.value) return
+  if (!offer || labBusy.value || loading.value) return
   labBusy.value = true
   loading.value = true
   error.value = ''
@@ -464,7 +464,6 @@ function resetChat(): void {
   activeMessage.value = null
   reportOpen.value = false
   labOffer.value = null
-  labConsent.value = false
   dragOver.value = false
   dragDepth = 0
   error.value = ''
@@ -503,6 +502,12 @@ onMounted(() => {
   isNarrow.value = mediaQuery.matches
   mediaQuery.addEventListener('change', onMediaChange)
   addMessage({ role: 'assistant', text: greeting })
+  // /audit, the report cards and the tips page open the chat with a prepared request.
+  const prompt = route.query.prompt
+  if (typeof prompt === 'string' && prompt) {
+    insertPrompt(prompt)
+    void router.replace({ path: route.path })
+  }
 })
 
 onUnmounted(() => {
@@ -539,8 +544,8 @@ onUnmounted(() => {
       <section class="chat-main">
         <div v-if="hasUserMessage" class="chat-topbar no-print">
           <div class="chat-topbar-title">
-            <strong>CyberWatch</strong>
-            <span class="muted small">Розмова</span>
+            <strong>Розмова</strong>
+            <span v-if="reportCount" class="muted small">звітів: {{ reportCount }}</span>
           </div>
           <div class="chat-topbar-actions">
             <button
@@ -643,38 +648,21 @@ onUnmounted(() => {
           />
         </div>
 
-        <article v-if="labOffer" class="consent-card lab-offer no-print">
-          <header class="consent-head">
-            <span class="consent-icon" aria-hidden="true">⚡</span>
-            <div>
-              <p class="eyebrow">Потрібне підтвердження</p>
-              <h3>Запустити повне сканування?</h3>
-            </div>
-          </header>
-          <p class="consent-target">{{ labOffer.target }}</p>
-          <p class="consent-explanation">
-            ZAP надішле сайту тестові запити: SQL-ін’єкції, XSS, обхід шляхів. Це активна дія —
-            виконуйте її лише для сайту, на який маєте письмовий дозвіл власника. Триває 2–4
-            хвилини; результат збережеться в історії та в цьому чаті.
-          </p>
-          <label class="lab-consent">
-            <input v-model="labConsent" type="checkbox" :disabled="labBusy" />
-            <span>Підтверджую, що маю дозвіл власника на активне сканування цього сайту.</span>
-          </label>
-          <div class="button-row">
-            <button
-              class="primary-button"
-              type="button"
-              :disabled="!labConsent || labBusy || loading"
-              @click="runLabScan"
-            >
-              {{ labBusy ? 'ZAP сканує…' : 'Запустити сканування' }}
-            </button>
-            <button class="secondary-button" type="button" :disabled="labBusy" @click="declineLabOffer">
-              Не запускати
-            </button>
-          </div>
-        </article>
+        <ConfirmCard
+          v-if="labOffer"
+          class="lab-offer no-print"
+          icon="⚡"
+          title="Запустити повне сканування?"
+          :target="labOffer.target"
+          :explanation="LAB_SCAN_EXPLANATION"
+          :attestation="LAB_SCAN_ATTESTATION"
+          :busy="labBusy || loading"
+          :confirm-label="labBusy ? 'ZAP сканує…' : 'Запустити сканування'"
+          cancel-label="Не запускати"
+          note="Без підтвердження нічого не запускається."
+          @confirm="runLabScan"
+          @cancel="declineLabOffer"
+        />
 
         <p v-if="error" class="error" role="alert">{{ error }}</p>
 
@@ -1103,18 +1091,6 @@ onUnmounted(() => {
 
 .lab-offer {
   margin-top: 8px;
-}
-
-.lab-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 10px 0 12px;
-  font-size: 0.9rem;
-}
-
-.lab-consent input {
-  margin-top: 3px;
 }
 
 .drop-overlay {

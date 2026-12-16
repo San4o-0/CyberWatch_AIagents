@@ -211,8 +211,8 @@ const sources: SourceLink[] = [
     </section>
 
     <div class="button-row" style="margin-top: 22px">
-      <RouterLink class="primary-button" to="/chat">Перевірити посилання</RouterLink>
-      <RouterLink class="secondary-button" to="/scan">Відкрити сканер</RouterLink>
+      <RouterLink class="primary-button" to="/chat">Перевірити в чаті</RouterLink>
+      <RouterLink class="secondary-button" to="/engagement">Для власників сайтів</RouterLink>
     </div>
   </section>
 </template>
