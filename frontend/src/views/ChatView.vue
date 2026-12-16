@@ -331,7 +331,7 @@ async function handleFile(file: File): Promise<void> {
   }
 }
 
-// The deep check (upload, static analysis, optional VirusTotal/Triage) reports into the
+// The deep check (upload, static analysis, ClamAV, optional VirusTotal) reports into the
 // chat: one bubble per job, refreshed on every poll until the services are done.
 function onDeepJob(job: FileJob): void {
   const text = deepCheckSummary(job)
