@@ -23,6 +23,8 @@ from app.enums import Intent
         ("Перевір домен example.com", Intent.DOMAIN),
         ("Перевір мою пошту test@hibp-integration-tests.com на витоки", Intent.EMAIL),
         ("Перевір мою пошту на витоки", Intent.EMAIL),
+        ("oleksandr.tkach@oa.edu.ua", Intent.EMAIL),
+        ("ivan.petrenko@example.com", Intent.EMAIL),
         ("Перевір нікнейм soxoj", Intent.USERNAME),
         ("Мій username: test_user, чи є публічні акаунти?", Intent.USERNAME),
         ("Знайди акаунти за ніком @soxoj", Intent.USERNAME),

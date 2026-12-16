@@ -9,9 +9,12 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _TLD = r"(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})"
 _DOMAIN = rf"(?:{_LABEL}{_DOT})+{_TLD}"
 _SCHEME = r"(?:https?|hxxps?)"
+# A bare domain must not be the local part of an e-mail address («ivan.petrenko@…»): the
+# look-ahead rejects anything that continues into «@», whatever the regex backtracks to.
+_NOT_EMAIL_LOCAL = r"(?![\w.-]*@)"
 _URL_RE = re.compile(
     rf"(?<![\w@._-])(?:{_SCHEME}://|www\.){_DOMAIN}(?::\d{{1,5}})?(?:[/?#][^\s<>\"']*)?"
-    rf"|(?<![\w@._-]){_DOMAIN}(?::\d{{1,5}})?(?:/[^\s<>\"']*)?",
+    rf"|(?<![\w@._-]){_DOMAIN}{_NOT_EMAIL_LOCAL}(?::\d{{1,5}})?(?:/[^\s<>\"']*)?",
     re.IGNORECASE,
 )
 _IP_URL_RE = re.compile(

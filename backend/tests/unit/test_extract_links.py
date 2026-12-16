@@ -37,6 +37,14 @@ def test_email_is_not_a_link() -> None:
     assert extract_links("Напишіть на user@example.com") == []
 
 
+def test_dotted_email_local_part_is_not_a_link() -> None:
+    """Regression: «oleksandr.tkach@oa.edu.ua» was checked as the domain oleksandr.tkach."""
+    assert extract_links("oleksandr.tkach@oa.edu.ua") == []
+    assert extract_links("пишіть на ivan.petrenko@example.com або https://example.com/help") == [
+        "https://example.com/help"
+    ]
+
+
 def test_ip_url_is_extracted() -> None:
     assert extract_links("Перевір http://192.168.1.10/admin") == ["http://192.168.1.10/admin"]
     assert extract_links("http://[::1]/") == ["http://[::1]/"]
