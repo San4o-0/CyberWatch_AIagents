@@ -73,7 +73,7 @@ onUnmounted(() => {
       <strong>Режим знімка.</strong> Перевірки використовують контрольований набір даних від
       {{ snapshotDate }}, а не поточні відповіді сервісів. Назовні нічого не надсилається.
     </p>
-    <main class="page">
+    <main class="page" :class="{ 'page-wide': route.path === '/chat' }">
       <RouterView />
     </main>
     <footer class="footer">

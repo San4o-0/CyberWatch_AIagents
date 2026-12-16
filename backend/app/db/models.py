@@ -7,6 +7,7 @@ from sqlalchemy import (
     JSON,
     DateTime,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -209,6 +210,27 @@ class EngagementRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class EngagementChatMessage(Base):
+    __tablename__ = "engagement_chat_messages"
+    __table_args__ = (
+        Index(
+            "ix_engagement_chat_user_context_created",
+            "user_id",
+            "context_key",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    context_key: Mapped[str] = mapped_column(String(128), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class FileJob(Base):
     __tablename__ = "file_jobs"
 
@@ -225,7 +247,6 @@ class FileJob(Base):
     status: Mapped[str] = mapped_column(String(32))
     static_report: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
     virustotal: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
-    triage: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
     next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

@@ -32,7 +32,7 @@ KEY_ARGUMENTS: dict[str, str] = {
     "hibp_breaches": "email",
     "username_search": "username",
 }
-CONFIG_TOOLS = {"vt_configured", "triage_configured", "urlscan_configured"}
+CONFIG_TOOLS = {"vt_configured", "urlscan_configured"}
 
 
 class SnapshotError(Exception):

@@ -66,13 +66,44 @@ def test_rare_executables_are_not_called_scripts() -> None:
     assert ids("cv.pdf.scr", PE) == ["file_double_extension", "file_rare_executable"]
 
 
-def test_sandbox_score_thresholds() -> None:
-    from app.analysis.files import sandbox_signals
+def test_antivirus_detection_is_high_and_clean_is_not_a_signal() -> None:
+    from app.analysis.files import antivirus_signals
 
-    def impact(score: int) -> list[Impact]:
-        return [signal.impact for signal in sandbox_signals({"report": {"score": score}})]
+    infected = antivirus_signals(
+        {
+            "antivirus": {
+                "engine": "ClamAV",
+                "status": "infected",
+                "infected": True,
+                "signatures": ["Eicar-Signature"],
+            }
+        }
+    )
+    assert [signal.signal_id for signal in infected] == ["antivirus_detection"]
+    assert infected[0].impact is Impact.HIGH
+    assert infected[0].value == {"engine": "ClamAV", "signatures": ["Eicar-Signature"]}
+    assert antivirus_signals({"antivirus": {"status": "clean", "infected": False}}) == []
+    assert antivirus_signals({"antivirus": {"status": "unavailable", "infected": False}}) == []
+    assert antivirus_signals({}) == []
 
-    assert impact(10) == [Impact.HIGH]
-    assert impact(7) == [Impact.MEDIUM]
-    assert impact(3) == []
-    assert sandbox_signals({"state": "submitted"}) == []
+
+def test_script_signals_group_indicators_and_ignore_unknown_kinds() -> None:
+    from app.analysis.files import script_signals
+
+    report = {
+        "script": {
+            "language": "batch",
+            "indicators": [
+                {"kind": "download", "line": 3, "match": "curl"},
+                {"kind": "encoded_command", "line": 4, "match": "-EncodedCommand"},
+                {"kind": "download", "line": 5, "match": "wget"},
+                {"kind": "not_a_real_kind", "line": 6, "match": "x"},
+            ],
+        }
+    }
+    signals = {signal.signal_id: signal for signal in script_signals(report)}
+    assert set(signals) == {"script_download", "script_encoded_command"}
+    assert signals["script_encoded_command"].impact is Impact.HIGH
+    assert signals["script_download"].impact is Impact.MEDIUM
+    assert signals["script_download"].value["matches"] == ["рядок 3: curl", "рядок 5: wget"]
+    assert script_signals({"script": None}) == []

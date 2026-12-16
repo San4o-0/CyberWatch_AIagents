@@ -14,7 +14,6 @@ const MAX_POLL_MS = 25 * 60 * 1000
 
 const options = ref<FileOptions | null>(null)
 const sendVirustotal = ref(false)
-const sendTriage = ref(false)
 const job = ref<FileJob | null>(null)
 const uploading = ref(false)
 const error = ref('')
@@ -61,7 +60,6 @@ async function start(): Promise<void> {
     job.value = await api.analyzeFile(
       props.file,
       sendVirustotal.value,
-      sendTriage.value,
       props.conversationId ?? undefined,
     )
     emit('job', job.value)
@@ -87,7 +85,7 @@ onMounted(async () => {
   try {
     options.value = await api.fileOptions()
   } catch {
-    options.value = { max_upload_mb: 32, virustotal: false, triage: false, analyzer: false }
+    options.value = { max_upload_mb: 32, virustotal: false, analyzer: false }
   }
 })
 
@@ -113,17 +111,6 @@ onUnmounted(stopPolling)
         <strong>Надіслати у VirusTotal</strong> — перевірка приблизно 70 антивірусами. Файл стане
         доступним VirusTotal і його клієнтам, тож не надсилайте особисті документи.
         <template v-if="options && !options.virustotal"> Недоступно: немає ключа VirusTotal.</template>
-      </span>
-    </label>
-
-    <!-- The sandbox needs a key that tria.ge only grants with a researcher licence: the
-         option appears once the key is there, instead of a permanently disabled checkbox. -->
-    <label v-if="options?.triage" class="check-option">
-      <input v-model="sendTriage" type="checkbox" :disabled="uploading" />
-      <span>
-        <strong>Запустити в пісочниці Triage</strong> — файл відкриють в ізольованій віртуальній
-        машині й запишуть, що він робить. У безкоштовній пісочниці tria.ge файл і звіт
-        <strong>бачать усі, і видалити їх не можна</strong> — не надсилайте особисті документи.
       </span>
     </label>
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import tarfile
 import zipfile
 from datetime import UTC, datetime
@@ -17,6 +18,8 @@ MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
 MAX_RATIO = 100
 MAX_DEPTH = 2
+MAX_SCRIPT_BYTES = 1024 * 1024
+MAX_SCRIPT_INDICATORS = 20
 ZIP_PASSWORDS = (b"infected", b"malware", b"virus")
 
 PACKER_SECTIONS = frozenset(
@@ -77,6 +80,156 @@ def _is_tar(data: bytes) -> bool:
     return len(data) > 262 and data[257:262] == b"ustar"
 
 
+SCRIPT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "encoded_command",
+        re.compile(
+            r"(?i)(?:-enc(?:odedcommand)?\b|frombase64string\b|base64\s+(?:-d|--decode)\b"
+            r"|certutil(?:\.exe)?\s+.*-decode\b)"
+        ),
+    ),
+    (
+        "download",
+        re.compile(
+            r"(?i)(?:\bcurl(?:\.exe)?\b|\bwget(?:\.exe)?\b|invoke-webrequest\b|\biwr\b"
+            r"|downloadfile\b|downloadstring\b|\bbitsadmin\b|start-bitstransfer\b"
+            r"|urlcache\b|winhttprequest\b)"
+        ),
+    ),
+    (
+        "hidden_execution",
+        re.compile(
+            r"(?i)(?:-w(?:indowstyle)?\s+hidden\b|-windowstyle\s+hidden\b"
+            r"|executionpolicy\s+(?:bypass|unrestricted)\b|-ep\s+bypass\b|-exec\s+bypass\b"
+            r"|invoke-expression\b|\biex\b)"
+        ),
+    ),
+    (
+        "persistence",
+        re.compile(
+            r"(?i)(?:\breg(?:\.exe)?\s+add\b|\bschtasks(?:\.exe)?\b"
+            r"|\\currentversion\\run\b|new-scheduledtask\b|\bcrontab\b)"
+        ),
+    ),
+    (
+        "defense_evasion",
+        re.compile(
+            r"(?i)(?:\bvssadmin(?:\.exe)?\s+delete\b|\bwevtutil(?:\.exe)?\s+cl\b"
+            r"|set-mppreference\b|add-mppreference\s+.*exclusion\b"
+            r"|netsh\s+advfirewall\s+set\b|\bnet(?:\.exe)?\s+stop\s+(?:windefend|sharedaccess|mpssvc)\b"
+            r"|\bsc(?:\.exe)?\s+stop\s+(?:windefend|mpssvc)\b|recoveryenabled\s+no\b)"
+        ),
+    ),
+    (
+        "credential_access",
+        re.compile(
+            r"(?i)(?:\bmimikatz\b|\bprocdump(?:\.exe)?\b|\blsass(?:\.exe|\.dll)?\b"
+            r"|\breg(?:\.exe)?\s+save\s+hklm\\(?:sam|security|system)\b|\bntds\.dit\b"
+            r"|comsvcs\.dll.*minidump\b)"
+        ),
+    ),
+)
+
+
+def _clean_text(value: str, limit: int = 60) -> str:
+    cleaned = " ".join(value.split())
+    return "".join(char for char in cleaned if char.isprintable())[:limit]
+
+
+def _decode_script(data: bytes) -> str | None:
+    if not data:
+        return None
+    sample = data[:MAX_SCRIPT_BYTES]
+    if sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+        if len(sample) % 2:
+            sample = sample[:-1]
+        try:
+            text = sample.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
+    else:
+        if b"\x00" in sample[:4096]:
+            return None
+        try:
+            text = sample.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = sample.decode("latin-1")
+    probe = text[:8192]
+    if not probe:
+        return None
+    allowed_controls = sum(1 for char in probe if char in "\r\n\t")
+    printable = sum(1 for char in probe if char.isprintable() or char in "\r\n\t")
+    if printable < len(probe) * 0.85 or allowed_controls > len(probe) * 0.2:
+        return None
+    return text
+
+
+def _script_language(text: str) -> str | None:
+    first = text.lstrip()[:120].lower()
+    if first.startswith("#!"):
+        if any(name in first for name in ("sh", "bash", "zsh", "dash", "ksh")):
+            return "shell"
+        if "python" in first:
+            return "python"
+        if "powershell" in first or "pwsh" in first:
+            return "powershell"
+        return None
+    if re.search(r"(?im)^\s*@?echo\s+(?:off|on)\b", text):
+        return "batch"
+    if re.search(r"(?im)^\s*setlocal\b", text) and re.search(r"(?m)%~?[a-z0-9_]*%?|\bgoto\b", text):
+        return "batch"
+    if re.search(r"(?i)(?:chcp\s+\d+|\bset\s+\"?[a-z_]\w*=)", text) and re.search(
+        r"(?im)^\s*(?:@?echo\b|rem\b|::)", text
+    ):
+        return "batch"
+    if re.search(
+        r"(?i)(?:\$psversiontable|write-host\b|get-childitem\b|invoke-webrequest\b"
+        r"|new-object\s+net\.webclient\b|\bparam\s*\(|\$env:[a-z_])",
+        text,
+    ):
+        return "powershell"
+    if re.search(r"(?i)\b(?:createobject|wscript\.|cscript\b|wscript\b)", text):
+        return "vbscript"
+    return None
+
+
+def script_report(data: bytes, *, total_size: int | None = None, truncated: bool = False) -> dict[str, Any] | None:
+    sample = data[:MAX_SCRIPT_BYTES]
+    text = _decode_script(sample)
+    if text is None:
+        return None
+    language = _script_language(text)
+    if language is None:
+        return None
+    indicators: list[dict[str, Any]] = []
+    capped = False
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        lowered = line.lower()
+        if not line or lowered.startswith(("rem ", "::", "#")):
+            continue
+        for kind, pattern in SCRIPT_RULES:
+            found = pattern.search(line)
+            if not found:
+                continue
+            if len(indicators) >= MAX_SCRIPT_INDICATORS:
+                capped = True
+                break
+            indicators.append(
+                {"kind": kind, "line": line_no, "match": _clean_text(found.group(0))}
+            )
+        if capped:
+            break
+    size = total_size if total_size is not None else len(data)
+    return {
+        "language": language,
+        "lines": max(1, len(text.splitlines())),
+        "size": size,
+        "truncated": truncated or len(data) > len(sample) or capped,
+        "indicators": indicators,
+    }
+
+
 def categorize_imports(imports: set[str]) -> dict[str, list[str]]:
     injection = sorted(imports & INJECTION_APIS)
     has_keylogger = bool(imports & HOOK_APIS) and bool(imports & KEYSTATE_APIS)
@@ -97,7 +250,9 @@ def analyze_pe(data: bytes | None = None, *, path: Path | None = None) -> dict[s
         pe.parse_data_directories(
             directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]]
         )
-    except (pefile.PEFormatError, ValueError, IndexError, AttributeError):
+    except Exception:
+        # pefile parses hostile input: a malformed sample must produce {"valid": False},
+        # never crash the analysis request or the isolated analyzer process.
         return {"valid": False}
 
     imports: set[str] = set()
@@ -252,10 +407,14 @@ def _tar_members(archive: tarfile.TarFile, depth: int, budget: _Budget) -> dict[
         if member.size > MAX_MEMBER_BYTES or budget.total + member.size > MAX_TOTAL_BYTES:
             budget.truncated = True
             continue
-        handle = archive.extractfile(member)
-        if handle is None:
+        try:
+            handle = archive.extractfile(member)
+            if handle is None:
+                continue
+            content = _read_limited(handle, MAX_MEMBER_BYTES)  # type: ignore[arg-type]
+        except (tarfile.TarError, EOFError, OSError, ValueError) as exc:
+            result["errors"].append(f"{member.name[:80]}: {type(exc).__name__}")
             continue
-        content = _read_limited(handle, MAX_MEMBER_BYTES)  # type: ignore[arg-type]
         if content is None:
             budget.bomb_suspected = True
             continue
@@ -296,6 +455,7 @@ def analyze_bytes(data: bytes) -> dict[str, Any]:
         "kind": "other",
         "pe": None,
         "archive": None,
+        "script": None,
     }
     if _is_pe(data):
         report["kind"] = "pe"
@@ -307,6 +467,8 @@ def analyze_bytes(data: bytes) -> dict[str, Any]:
         archive["bomb_suspected"] = budget.bomb_suspected
         report["kind"] = archive["format"]
         report["archive"] = archive
+    else:
+        report["script"] = script_report(data)
     return report
 
 
@@ -321,13 +483,15 @@ def _sha256_file(path: Path) -> str:
 def analyze_file(path: Path) -> dict[str, Any]:
     with path.open("rb") as handle:
         head = handle.read(512)
+    size = path.stat().st_size
     report: dict[str, Any] = {
         "sha256": _sha256_file(path),
-        "size": path.stat().st_size,
+        "size": size,
         "magic": _magic(head),
         "kind": "other",
         "pe": None,
         "archive": None,
+        "script": None,
     }
     if _is_pe(head):
         report["kind"] = "pe"
@@ -339,4 +503,8 @@ def analyze_file(path: Path) -> dict[str, Any]:
         archive["bomb_suspected"] = budget.bomb_suspected
         report["kind"] = archive["format"]
         report["archive"] = archive
+    else:
+        with path.open("rb") as handle:
+            sample = handle.read(MAX_SCRIPT_BYTES)
+        report["script"] = script_report(sample, total_size=size, truncated=size > len(sample))
     return report

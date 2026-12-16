@@ -169,7 +169,7 @@ OpenAI (`OPENAI_BASE_URL=https://api.openai.com/v1`). Усі гейти прой
 (Python 3.14.7) і запити через публічний API, як із вебінтерфейсу. Сценарій
 [`evals/live_app_run.py`](../evals/live_app_run.py) записує очікування до прогону, а результат —
 у `results/`. Живими були VirusTotal, URLScan (лише пошук, без ключа), XposedOrNot,
-RDAP/DNS, Maigret і ZAP + Juice Shop; Triage без ключа. Перші прогони — без моделі
+RDAP/DNS, Maigret і ZAP + Juice Shop. Перші прогони — без моделі
 (пояснення писав шаблон), останній — із живою моделлю `gpt-4o-mini-2024-07-18`.
 
 | Прогін | Результат | Файл |

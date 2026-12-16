@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import httpx
 from fastapi import UploadFile
@@ -23,7 +24,6 @@ from app.analysis.files import (
     SCRIPT_EXTENSIONS,
     archive_members,
     file_name_signals,
-    sandbox_signals,
     static_signals,
     vt_file_signals,
     with_member,
@@ -39,7 +39,7 @@ from app.schemas.files import FileJobOut
 logger = logging.getLogger("cyberwatch.files")
 
 MAX_MEMBER_LOOKUPS = 3
-PENDING_STATES = {"queued", "submitted", "uploading"}
+PENDING_STATES = {"queued", "uploading"}
 CHUNK_BYTES = 1024 * 1024
 REUSE_WINDOW = timedelta(hours=1)
 _RISKY_EXTENSIONS = EXECUTABLE_EXTENSIONS | SCRIPT_EXTENSIONS | RARE_EXECUTABLE_EXTENSIONS
@@ -80,9 +80,8 @@ async def find_reusable_job(
     digest: str,
     *,
     send_virustotal: bool,
-    send_triage: bool,
 ) -> FileJob | None:
-    """Return a recent job for the same file that already covers the requested consents."""
+    """Return a recent job for the same file that already covers the requested consent."""
     jobs = await session.scalars(
         select(FileJob)
         .where(
@@ -94,9 +93,12 @@ async def find_reusable_job(
         .order_by(FileJob.created_at.desc())
     )
     for job in jobs:
-        if send_virustotal and not _covers(job.virustotal):
+        # Reports stored before the script or antivirus analyzer was added lack these keys:
+        # re-run them once instead of serving an incomplete cached result.
+        static = job.static_report or {}
+        if "script" not in static or "antivirus" not in static:
             continue
-        if send_triage and not _covers(job.triage):
+        if send_virustotal and not _covers(job.virustotal):
             continue
         return job
     return None
@@ -113,7 +115,7 @@ async def _chunks(path: Path) -> AsyncIterator[bytes]:
 
 async def analyze_with_service(path: Path) -> dict[str, Any] | None:
     try:
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             response = await client.post(
                 f"{settings.analyzer_url.rstrip('/')}/analyze",
                 content=_chunks(path),
@@ -174,11 +176,19 @@ def remove_file(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
+def _open_private(path: Path) -> IO[bytes]:
+    """Create the quarantine file already private (0600), without following symlinks."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    return os.fdopen(os.open(path, flags, 0o600), "wb")
+
+
 async def save_upload(upload: UploadFile, path: Path, limit: int) -> tuple[str, int] | None:
     await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
-    handle = await asyncio.to_thread(path.open, "wb")
+    handle = await asyncio.to_thread(_open_private, path)
     digest = hashlib.sha256()
     size = 0
+    keep = False
     try:
         while chunk := await upload.read(CHUNK_BYTES):
             size += len(chunk)
@@ -186,16 +196,19 @@ async def save_upload(upload: UploadFile, path: Path, limit: int) -> tuple[str, 
                 return None
             digest.update(chunk)
             await asyncio.to_thread(handle.write, chunk)
-    finally:
         await asyncio.to_thread(handle.close)
-        if size > limit:
+        await asyncio.to_thread(path.chmod, 0o600)
+        keep = True
+        return digest.hexdigest(), size
+    finally:
+        if not handle.closed:
+            await asyncio.to_thread(handle.close)
+        if not keep:
             await asyncio.to_thread(remove_file, path)
-    await asyncio.to_thread(path.chmod, 0o600)
-    return digest.hexdigest(), size
 
 
 def needs_submission(job: FileJob) -> bool:
-    return "uploading" in {job.virustotal.get("state"), job.triage.get("state")}
+    return job.virustotal.get("state") == "uploading"
 
 
 async def submit_in_background(
@@ -210,7 +223,6 @@ async def submit_in_background(
             if job is None:
                 return
             virustotal = dict(job.virustotal)
-            triage = dict(job.triage)
             if virustotal.get("state") == "uploading":
                 result = await hub.call(
                     "vt_upload_file", {"path": str(path), "file_name": job.file_name}
@@ -221,16 +233,7 @@ async def submit_in_background(
                     virustotal.update(
                         state="failed", error=result.error_message or "не прийняв файл"
                     )
-            if triage.get("state") == "uploading":
-                result = await hub.call(
-                    "triage_submit", {"path": str(path), "file_name": job.file_name}
-                )
-                if result.ok and isinstance(result.data, dict) and result.data.get("sample_id"):
-                    triage.update(state="submitted", sample_id=result.data["sample_id"])
-                else:
-                    triage.update(state="failed", error=result.error_message or "не прийняв файл")
             job.virustotal = virustotal
-            job.triage = triage
             _finalize(job, datetime.now(UTC))
             await _sync_check(session, job)
             await session.commit()
@@ -241,14 +244,12 @@ async def submit_in_background(
 
 
 def _finalize(job: FileJob, now: datetime) -> None:
-    states = [job.virustotal.get("state"), job.triage.get("state")]
-    if any(state in PENDING_STATES for state in states):
+    state = job.virustotal.get("state")
+    if state in PENDING_STATES:
         job.status = "running"
         job.next_poll_at = now + timedelta(seconds=settings.sandbox_poll_interval_s)
         return
-    degraded = any(state in {"failed", "timeout"} for state in states) or not job.static_report.get(
-        "sha256"
-    )
+    degraded = state in {"failed", "timeout"} or not job.static_report.get("sha256")
     job.status = "partial" if degraded else "completed"
     job.next_poll_at = None
 
@@ -256,7 +257,6 @@ def _finalize(job: FileJob, now: datetime) -> None:
 def build_report(job: FileJob) -> tuple[Report, list[str]]:
     static = job.static_report or {}
     virustotal = job.virustotal or {}
-    triage = job.triage or {}
     signals: list[RiskSignal] = [
         *file_name_signals(job.file_name, str(static.get("magic") or "")),
         *static_signals(static),
@@ -276,14 +276,20 @@ def build_report(job: FileJob) -> tuple[Report, list[str]]:
         if isinstance(data, dict) and data.get("found"):
             signals.extend(with_member(item, data.get("member")) for item in vt_file_signals(data))
             answered.append("VirusTotal")
-    if triage.get("state") == "reported":
-        signals.extend(sandbox_signals(triage))
-        answered.append("Triage")
 
     if virustotal.get("snapshot_at"):
         warnings.append(snapshot_warning(str(virustotal["snapshot_at"])))
     if not static.get("sha256"):
         warnings.append("Статичний аналіз тимчасово недоступний")
+    antivirus = static.get("antivirus") if isinstance(static.get("antivirus"), dict) else None
+    if antivirus:
+        av_status = antivirus.get("status")
+        if av_status in {"unavailable", "error", "timeout"}:
+            warnings.append(
+                "Антивірус ClamAV тимчасово недоступний — файл перевірено лише статично"
+            )
+        elif av_status == "not_configured":
+            warnings.append("Антивірус ClamAV не налаштований — файл перевірено лише статично")
     vt_state = virustotal.get("state")
     if vt_state is None and not lookup.get("found"):
         warnings.append("VirusTotal ще не бачив цього файлу")
@@ -293,19 +299,8 @@ def build_report(job: FileJob) -> tuple[Report, list[str]]:
         warnings.append("VirusTotal ще аналізує файл")
     elif vt_state in {"failed", "timeout"}:
         warnings.append(f"VirusTotal: {virustotal.get('error') or 'аналіз не завершився'}")
-    triage_state = triage.get("state")
-    if triage_state == "uploading":
-        warnings.append("Файл ще надсилається в пісочницю Triage")
-    elif triage_state == "submitted":
-        warnings.append("Пісочниця Triage ще запускає файл в ізольованій VM")
-    elif triage_state in {"failed", "timeout"}:
-        warnings.append(f"Triage: {triage.get('error') or 'аналіз не завершився'}")
 
-    failed = [
-        name
-        for name, state in (("VirusTotal", vt_state), ("Triage", triage_state))
-        if state in {"failed", "timeout"}
-    ]
+    failed = ["VirusTotal"] if vt_state in {"failed", "timeout"} else []
     risk = risk_score(signals, answered, failed)
     return template_report(risk, kind=CheckKind.FILE, warnings=warnings), warnings
 
@@ -343,7 +338,6 @@ async def create_job(
     size: int,
     *,
     send_virustotal: bool,
-    send_triage: bool,
 ) -> FileJob:
     static = await analyze_with_service(path) or {}
 
@@ -360,9 +354,6 @@ async def create_job(
     known = bool(virustotal.get("lookup", {}).get("found"))
     if send_virustotal:
         virustotal["state"] = "known" if known else "uploading"
-    triage: dict[str, Any] = {"requested": send_triage}
-    if send_triage:
-        triage["state"] = "uploading"
 
     job = FileJob(
         id=job_id,
@@ -373,7 +364,6 @@ async def create_job(
         status="running",
         static_report=static,
         virustotal=virustotal,
-        triage=triage,
     )
     _finalize(job, datetime.now(UTC))
     session.add(job)
@@ -392,33 +382,21 @@ async def refresh_job(session: AsyncSession, hub: McpHub, job: FileJob) -> FileJ
         return job
 
     virustotal = dict(job.virustotal or {})
-    triage = dict(job.triage or {})
     if virustotal.get("state") == "queued":
         result = await hub.call("vt_analysis", {"analysis_id": virustotal.get("analysis_id", "")})
         if result.ok and isinstance(result.data, dict) and result.data.get("completed"):
             virustotal.update(state="completed", analysis=result.data)
         elif not result.ok and result.error_code not in {"rate_limited", "timeout"}:
             virustotal.update(state="failed", error=result.error_message)
-    if triage.get("state") == "submitted":
-        status = await hub.call("triage_status", {"sample_id": triage.get("sample_id", "")})
-        data = status.data if status.ok and isinstance(status.data, dict) else {}
-        if data.get("reported"):
-            report = await hub.call("triage_report", {"sample_id": triage.get("sample_id", "")})
-            if report.ok and isinstance(report.data, dict):
-                triage.update(state="reported", report=report.data)
-            else:
-                triage.update(state="failed", error=report.error_message)
-        elif data.get("failed"):
-            triage.update(state="failed", error="пісочниця не змогла проаналізувати файл")
 
     created = _aware(job.created_at) or now
-    if now - created > timedelta(minutes=settings.sandbox_timeout_minutes):
-        for record in (virustotal, triage):
-            if record.get("state") in PENDING_STATES:
-                record.update(state="timeout", error="аналіз не завершився вчасно")
+    if (
+        now - created > timedelta(minutes=settings.sandbox_timeout_minutes)
+        and virustotal.get("state") in PENDING_STATES
+    ):
+        virustotal.update(state="timeout", error="аналіз не завершився вчасно")
 
     job.virustotal = virustotal
-    job.triage = triage
     _finalize(job, now)
     await _sync_check(session, job)
     await session.commit()
@@ -428,6 +406,8 @@ async def refresh_job(session: AsyncSession, hub: McpHub, job: FileJob) -> FileJ
 def _static_summary(static: dict[str, Any]) -> dict[str, Any]:
     pe = static.get("pe") if isinstance(static.get("pe"), dict) else None
     archive = static.get("archive") if isinstance(static.get("archive"), dict) else None
+    script = static.get("script") if isinstance(static.get("script"), dict) else None
+    antivirus = static.get("antivirus") if isinstance(static.get("antivirus"), dict) else None
     return {
         "available": bool(static.get("sha256")),
         "kind": static.get("kind"),
@@ -450,6 +430,26 @@ def _static_summary(static: dict[str, Any]) -> dict[str, Any]:
         }
         if archive
         else None,
+        "script": {
+            "language": script.get("language"),
+            "lines": script.get("lines"),
+            "truncated": bool(script.get("truncated")),
+            "indicators": [
+                {"kind": item.get("kind"), "line": item.get("line"), "match": item.get("match")}
+                for item in (script.get("indicators") or [])[:20]
+                if isinstance(item, dict)
+            ],
+        }
+        if script
+        else None,
+        "antivirus": {
+            "engine": antivirus.get("engine") or "ClamAV",
+            "status": antivirus.get("status"),
+            "infected": bool(antivirus.get("infected")),
+            "signatures": [str(item)[:120] for item in (antivirus.get("signatures") or [])[:10]],
+        }
+        if antivirus
+        else None,
         "members": [
             {"name": member.get("name"), "size": member.get("size"), "sha256": member.get("sha256")}
             for member in archive_members(static)[:50]
@@ -461,8 +461,6 @@ def job_out(job: FileJob, *, reused: bool = False) -> FileJobOut:
     report, warnings = build_report(job)
     virustotal = job.virustotal or {}
     analysis = virustotal.get("analysis") or virustotal.get("lookup") or {}
-    triage = job.triage or {}
-    triage_report = triage.get("report") or {}
     return FileJobOut(
         id=job.id,
         reused=reused,
@@ -479,14 +477,6 @@ def job_out(job: FileJob, *, reused: bool = False) -> FileJobOut:
             "malicious": analysis.get("malicious"),
             "suspicious": analysis.get("suspicious"),
             "permalink": f"https://www.virustotal.com/gui/file/{job.sha256}",
-        },
-        triage={
-            "requested": bool(triage.get("requested")),
-            "state": triage.get("state"),
-            "score": triage_report.get("score"),
-            "family": triage_report.get("family") or [],
-            "signatures": triage_report.get("signatures") or [],
-            "permalink": triage_report.get("permalink"),
         },
         check_id=job.check_id,
     )

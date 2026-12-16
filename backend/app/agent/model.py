@@ -20,6 +20,13 @@ logger = logging.getLogger("cyberwatch.model")
 SYSTEM_PROMPT = (
     Path(__file__).with_name("prompts").joinpath("system.md").read_text(encoding="utf-8")
 )
+# The main prompt contains a JSON schema for explaining a scan. Plain chat modes must not
+# inherit it: otherwise a question like «Що виправити першим?» can be answered with raw JSON.
+CHAT_SYSTEM_PROMPT = (
+    SYSTEM_PROMPT.split("Коли пишеш пояснення звіту", 1)[0].rstrip()
+    + "\n\nУ цьому діалозі відповідай лише звичайним текстом або коротким списком із «•», "
+    "без JSON, фігурних дужок і markdown. Не повертай JSON-схему пояснення звіту."
+)
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,9 @@ def _signal_payload(signal: RiskSignal) -> dict[str, Any]:
 
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+# OpenCode Go rejects requests without x-opencode-session; use a stable fallback when a
+# caller does not have a conversation id (for example, the site-assessment chat).
+DEFAULT_OPENCODE_SESSION = "cyberwatch"
 
 
 def to_plain_text(text: str) -> str:
@@ -98,7 +108,7 @@ def to_plain_text(text: str) -> str:
             line = stripped.lstrip("#").strip()
         elif stripped.startswith(("* ", "- ")):
             line = "• " + stripped[2:]
-        lines.append(line.replace("**", "").replace("__", ""))
+        lines.append(line.replace("**", "").replace("__", "").replace("`", ""))
     return "\n".join(lines).strip()
 
 
@@ -125,7 +135,8 @@ ENGAGEMENT_CHAT_INSTRUCTIONS = (
     "вразливостей, яких немає у звіті, не обіцяй повного покриття і не називай сайт "
     "безпечним. Не давай готових exploit-payload-ів, не пропонуй атак на чужі сайти й "
     "не ради активного сканування без дозволу. Якщо питання не стосується безпеки сайту, "
-    "ввічливо відмов. Якщо звіту ще немає, скажи запустити перевірку для конкретних "
+    "ввічливо відмов; на питання «що ти робиш / що ти вмієш» коротко розкажи про свої "
+    "можливості. Якщо звіту ще немає, скажи запустити перевірку для конкретних "
     "висновків, але можеш дати загальну пораду."
 )
 
@@ -172,8 +183,9 @@ class ModelClient:
             "messages": messages,
             "temperature": 0.2,
         }
-        if session_id and settings.openai_base_url and "opencode.ai" in settings.openai_base_url:
-            session = session_id if session_id.startswith("ses_") else f"ses_{session_id}"
+        if settings.openai_base_url and "opencode.ai" in settings.openai_base_url:
+            raw_session = session_id or DEFAULT_OPENCODE_SESSION
+            session = raw_session if raw_session.startswith("ses_") else f"ses_{raw_session}"
             kwargs["extra_headers"] = {"x-opencode-session": session}
         if tools:
             kwargs["tools"] = tools
@@ -265,7 +277,7 @@ class ModelClient:
             return None
         payload = json.dumps(context, ensure_ascii=False)
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
             *history,
             {
                 "role": "user",
@@ -287,7 +299,7 @@ class ModelClient:
             return None
         payload = json.dumps(context, ensure_ascii=False)
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": f"{LAB_INSTRUCTIONS}\n\nЗнахідки скану:\n{payload}"
@@ -309,7 +321,7 @@ class ModelClient:
             return None
         payload = json.dumps(context, ensure_ascii=False)
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
             *history,
             {
                 "role": "user",
@@ -329,7 +341,7 @@ class ModelClient:
         if not self.available:
             return None
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
             *history,
             {"role": "user", "content": message},
         ]

@@ -121,15 +121,16 @@ async def test_file_dropped_into_the_chat_can_be_followed_up(
     assert checked.status_code == 200, checked.text
     assert checked.json()["report"]["risk_level"] == "high"
 
-    asked = await api_client.post(
-        "/chat", headers=headers, json={"message": "А чому?", "conversation_id": conversation}
-    )
+    for question in ("А чому?", "що з цим файлом не так"):
+        asked = await api_client.post(
+            "/chat", headers=headers, json={"message": question, "conversation_id": conversation}
+        )
 
-    assert asked.status_code == 200, asked.text
-    assert asked.json()["reply"].startswith("Ризик high")
-    assert model.follow_up_context is not None
-    assert model.follow_up_context["kind"] == "file"
-    assert model.follow_up_context["target"] == "Рахунок.pdf.exe"
+        assert asked.status_code == 200, asked.text
+        assert asked.json()["reply"].startswith("Ризик high")
+        assert model.follow_up_context is not None
+        assert model.follow_up_context["kind"] == "file"
+        assert model.follow_up_context["target"] == "Рахунок.pdf.exe"
 
 
 async def test_scan_confirmed_in_the_chat_is_remembered_there(

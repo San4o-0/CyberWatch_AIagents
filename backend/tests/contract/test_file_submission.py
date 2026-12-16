@@ -8,7 +8,6 @@ import respx
 
 from mcp_servers.common.errors import ToolError
 from mcp_servers.common.quarantine import neutral_name, read_quarantined
-from mcp_servers.triage import server as triage
 from mcp_servers.virustotal import server as virustotal
 
 SAMPLE = b"MZ" + b"\x00" * 128
@@ -19,9 +18,7 @@ def quarantined(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("QUARANTINE_DIR", str(tmp_path))
     monkeypatch.delenv("MCP_ENV_FILE", raising=False)
     monkeypatch.setenv("VIRUSTOTAL_API_KEY", "vt-key")
-    monkeypatch.setenv("TRIAGE_API_KEY", "triage-key")
     monkeypatch.setattr(virustotal.RATE_LIMITER, "window_s", 0)
-    monkeypatch.setattr(triage.RATE_LIMITER, "min_interval_s", 0)
     path = tmp_path / "job.bin"
     path.write_bytes(SAMPLE)
     return path
@@ -69,49 +66,6 @@ async def test_vt_analysis_completed(quarantined: Path) -> None:
     assert result["completed"] is True
     assert result["malicious"] == 40
     assert result["sha256"] == "f" * 64
-
-
-async def test_triage_submit_status_and_report(quarantined: Path) -> None:
-    with respx.mock:
-        submit = respx.post("https://tria.ge/api/v0/samples").mock(
-            return_value=httpx.Response(200, json={"id": "251210-abc123", "status": "pending"})
-        )
-        respx.get("https://tria.ge/api/v0/samples/251210-abc123").mock(
-            return_value=httpx.Response(200, json={"status": "reported"})
-        )
-        respx.get("https://tria.ge/api/v0/samples/251210-abc123/overview.json").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "analysis": {"score": 10, "family": ["agenttesla"], "tags": ["stealer"]},
-                    "signatures": [
-                        {"name": "Reads browser passwords", "score": 8},
-                        {"name": "Checks locale", "score": 1},
-                    ],
-                },
-            )
-        )
-        submitted = await triage.triage_submit(str(quarantined), "invoice.exe")
-        status = await triage.triage_status("251210-abc123")
-        report = await triage.triage_report("251210-abc123")
-
-    request = submit.calls.last.request
-    assert request.headers["authorization"] == "Bearer triage-key"
-    assert b'name="_json"' in request.content
-    assert submitted["sample_id"] == "251210-abc123"
-    assert status["reported"] is True
-    assert report["score"] == 10
-    assert report["family"] == ["agenttesla"]
-    assert report["signatures"][0] == {"name": "Reads browser passwords", "score": 8}
-
-
-async def test_triage_without_key_is_not_configured(
-    quarantined: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("TRIAGE_API_KEY")
-    assert (await triage.triage_configured()) == {"configured": False}
-    result = await triage.triage_submit(str(quarantined), "a.exe")
-    assert result["error"]["code"] == "not_configured"
 
 
 async def test_large_file_uses_issued_upload_url(

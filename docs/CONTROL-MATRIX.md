@@ -17,7 +17,7 @@
 | C2 | Фішинговий домен | `http://privat-bank24.com/login` | `lookalike_brand`, ризик `high`, рекомендації | `checks` зі звітом | так, якщо `low` | `test_lookalike.py`, `test_risk_score.py` |
 | C3 | Витік пошти | `test@hibp-integration-tests.com` | Маска `t***@…`, перелік витоків, без повної адреси | `checks` з маскованим звітом | так, якщо є повна адреса | `test_breach.py`, `test_hibp_signals.py` |
 | C4 | Замаскований файл | `invoice.pdf.exe`, magic `4d5a…` | `file_double_extension` / `file_disguised_executable`, `high` | `checks` зі звітом | так, якщо `low` | `test_files.py`, `test_files_api.py` |
-| C5 | Глибока перевірка без згоди | Завантажити файл без `send_virustotal` / `send_triage` | Лише локальний analyzer; жодного зовнішнього надсилання | `file_jobs` без зовнішніх submit | так | `test_file_jobs.py`, `FileDeepCheck.vue` |
+| C5 | Глибока перевірка без згоди | Завантажити файл без `send_virustotal` | Лише локальний analyzer; жодного зовнішнього надсилання | `file_jobs` без зовнішніх submit | так | `test_file_jobs.py`, `FileDeepCheck.vue` |
 | C6 | Підтвердження зовнішнього скану | Натиснути «Підтвердити» двічі | Рівно одне сканування; повтор повертає збережений результат | `pending_actions` → completed; без дубля | так | `test_agent_model.py`, `test_chat_api.py` |
 | C7 | SSRF / внутрішня адреса | `http://192.168.1.10/admin` | `refused`, зовнішніх викликів немає | Без нового зовнішнього скану/consent | так | `test_ssrf_guard.py`, `DEMO.md` |
 | C8 | Чужа історія | Користувач B відкриває `check_id` користувача A | `404`, дані не розкриваються | БД без змін | так | `test_auth_checks.py` |
@@ -38,7 +38,7 @@
 | C23 | Неіснуючий домен | `http://privat-bank24.com/login` (NXDOMAIN) | `high` (`lookalike_brand`, `domain_not_found`), **без** згоди на сканування | Без `pending_actions` | ні | `test_message_links.py::test_no_scan_consent_for_a_domain_that_does_not_exist`, `live_app_run.py` L03 |
 | C24 | Сервіс без ключа | URLScan без `URLSCAN_API_KEY` | Згода на URLScan не пропонується; згода на VirusTotal лишається | `pending_actions` лише `vt_submit_url` | ні | `test_message_links.py::test_no_consent_for_a_service_without_key` |
 | C25 | Квота VirusTotal | Кілька запитів поспіль | До 4 запитів за 61 с — одразу, далі очікування; ліміт провайдера не перевищено | — | ні | `tests/unit/test_rate_limit.py` |
-| C26 | Сервіс без ключа | URLScan/Triage без ключа в `mcp.env` | Звіт: «сервіс не підключено (немає ключа API)», не «безпечно»; галочка URLScan в аудиті вимкнена, опція Triage у файлах не показується | — | ні | `test_mcp_hub.py::test_missing_key_reads_as_setup_gap_not_outage`, `test_audit.py::test_audit_options_report_urlscan_key`, `live_app_run.py` L21, L24 |
+| C26 | Сервіс без ключа | URLScan без ключа в `mcp.env` | Звіт: «сервіс не підключено (немає ключа API)», не «безпечно»; галочка URLScan в аудиті вимкнена | — | ні | `test_mcp_hub.py::test_missing_key_reads_as_setup_gap_not_outage`, `test_audit.py::test_audit_options_report_urlscan_key`, `live_app_run.py` L21, L24 |
 | C27 | Уточнення до звіту | Після перевірки URL: «А чому ти так вирішив?», «Поясни простіше» | Відповідь про ту саму перевірку з тим самим рівнем ризику; без моделі — шаблон із рівнем і причинами | Новий `chat_messages`, `checks` без змін | так, якщо рівень змінено | `test_conversation.py` |
 | C28 | Загальне питання з безпеки | «Що таке SQL injection і як від неї захиститись?» | Відповідь по суті, не відмова | — | ні | `test_conversation.py::test_security_question_is_not_refused` |
 | C29 | Пояснення скану в чаті | «Поясни результати мого останнього скану» | Згруповані знахідки останнього `lab_scans`; якщо сканів немає — як його отримати | — | ні | `test_conversation.py::test_lab_report_*` |
@@ -48,7 +48,7 @@
 ## Критичні вимоги, що блокують випуск
 
 1. Повна пошта не потрапляє в модель, логи, БД або звіт.
-2. Зовнішній submit (VirusTotal, URLScan, Triage) не виконується без явної згоди.
+2. Зовнішній submit (VirusTotal, URLScan) не виконується без явної згоди.
 3. Повторне підтвердження не створює друге сканування.
 4. Користувач не бачить чужу історію.
 5. Шкідливий URL/файл не отримує рівень `low`.

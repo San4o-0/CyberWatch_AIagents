@@ -560,7 +560,7 @@ function onMediaChange(event: MediaQueryListEvent): void {
 }
 
 onMounted(() => {
-  mediaQuery = window.matchMedia('(max-width: 960px)')
+  mediaQuery = window.matchMedia('(max-width: 1040px)')
   isNarrow.value = mediaQuery.matches
   mediaQuery.addEventListener('change', onMediaChange)
   addMessage({ role: 'assistant', text: greeting })
@@ -874,19 +874,19 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-page {
-  width: min(1240px, 100%);
+  width: 100%;
   margin: 0 auto;
 }
 
 .chat-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: 20px;
   align-items: start;
 }
 
 .chat-shell.with-report {
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 34%);
 }
 
 .chat-intro {
@@ -915,8 +915,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  height: min(70vh, 820px);
-  padding: 14px;
+  height: clamp(600px, calc(100dvh - 130px), 1100px);
+  padding: 16px 18px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--card);
@@ -926,7 +926,7 @@ onUnmounted(() => {
 /* A consent card lives inside the chat: give the chat room for it and keep the card
    compact, so the agent's reply above it stays in view. */
 .chat-main.with-consent {
-  height: min(84vh, 900px);
+  height: clamp(640px, calc(100dvh - 80px), 1200px);
 }
 
 .chat-main :deep(.consent-card) {
@@ -1067,12 +1067,20 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.chat-main .message .message-bubble {
+  max-width: min(820px, 94%);
+}
+
+.chat-main .chat-log {
+  padding: 14px 6px 12px;
+}
+
 .report-panel {
   position: sticky;
   top: 88px;
-  max-height: calc(100vh - 110px);
+  max-height: calc(100dvh - 104px);
   overflow-y: auto;
-  padding: 18px;
+  padding: 22px 24px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--card);
@@ -1217,13 +1225,13 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
   .chat-shell.with-report {
     grid-template-columns: 1fr;
   }
 
   .chat-main {
-    height: calc(100dvh - 150px);
+    height: calc(100dvh - 130px);
     min-height: 420px;
   }
 

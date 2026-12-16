@@ -5,7 +5,6 @@ const STATE_LABELS: Record<string, string> = {
   uploading: 'надсилається',
   queued: 'аналізується',
   completed: 'готово',
-  submitted: 'запускається в ізольованій VM',
   reported: 'готово',
   failed: 'помилка',
   timeout: 'не встиг',
@@ -14,6 +13,13 @@ const STATE_LABELS: Record<string, string> = {
 function stateText(state: string | null, requested: boolean): string {
   if (!requested) return 'не надсилався'
   return state ? (STATE_LABELS[state] ?? state) : '—'
+}
+
+function antivirusText(status: string | null): string {
+  if (status === 'clean') return 'загроз не знайдено'
+  if (status === 'not_configured') return 'не налаштований'
+  if (status === 'timeout') return 'не встиг завершити перевірку'
+  return 'тимчасово недоступний'
 }
 
 /** One plain-text paragraph about a deep check, for the chat bubble. */
@@ -29,7 +35,7 @@ export function deepCheckSummary(job: FileJob): string {
     lines.push('Глибоку перевірку завершено.')
   }
 
-  const { pe, archive, members } = job.static
+  const { pe, archive, script, antivirus, members } = job.static
   if (pe) {
     lines.push(
       `Програма: ${pe.machine ?? 'невідома архітектура'}, ${pe.signed ? 'має цифровий підпис' : 'без цифрового підпису'}${pe.packed ? ', запакована' : ''}.`,
@@ -40,6 +46,23 @@ export function deepCheckSummary(job: FileJob): string {
     lines.push(
       `Архів ${archive.format ?? ''}, файлів: ${count}${archive.encrypted ? ', захищений паролем' : ''}.`,
     )
+  }
+  if (script) {
+    const marks = script.indicators.length
+    lines.push(
+      `Скрипт (${script.language ?? 'невідома мова'})${marks ? `: підозрілих команд — ${marks}` : ', підозрілих команд не знайдено'}.`,
+    )
+  }
+
+  // Local ClamAV antivirus verdict.
+  if (antivirus) {
+    if (antivirus.infected) {
+      lines.push(
+        `Антивірус (${antivirus.engine ?? 'ClamAV'}): виявлено загрозу${antivirus.signatures.length ? ` — ${antivirus.signatures.join(', ')}` : ''}.`,
+      )
+    } else {
+      lines.push(`Антивірус (${antivirus.engine ?? 'ClamAV'}): ${antivirusText(antivirus.status)}.`)
+    }
   }
 
   // Without a submission the verdict, if any, comes from the hash lookup.
@@ -56,12 +79,5 @@ export function deepCheckSummary(job: FileJob): string {
     }
   }
   lines.push(`${virustotal}.`)
-
-  // The sandbox is mentioned only when the file actually went there.
-  if (job.triage.requested) {
-    let triage = `Пісочниця Triage: ${stateText(job.triage.state, true)}`
-    if (job.triage.score !== null) triage += `, оцінка ${job.triage.score}/10`
-    lines.push(`${triage}.`)
-  }
   return lines.join(' ')
 }

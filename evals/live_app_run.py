@@ -479,7 +479,6 @@ def live_scenarios(run: Runner, api: Api, *, lab: bool) -> None:
         o.observed = {
             "model": health.get("model"),
             "virustotal_upload": options.get("virustotal"),
-            "triage": options.get("triage"),
             "analyzer": options.get("analyzer"),
             "oauth_providers": [item.get("id") for item in auth.get("providers") or []],
             "mcp_servers": health.get("mcp_servers"),
@@ -585,12 +584,12 @@ def snapshot_scenarios(run: Runner, api: Api) -> None:
         o.passed = status == 200 and o.observed["risk"] == "high" and snapshot_marked(body)
 
     @run.scenario(
-        "S08", "Знімок: зовнішнє надсилання недоступне", "VirusTotal/Triage вимкнені в опціях"
+        "S08", "Знімок: зовнішнє надсилання недоступне", "VirusTotal вимкнений в опціях"
     )
     def _(o: Outcome) -> None:
         status, body = api.call("GET", "/files/options", token=user)
         o.observed = body if isinstance(body, dict) else {"body": body}
-        o.passed = status == 200 and not body.get("virustotal") and not body.get("triage")
+        o.passed = status == 200 and not body.get("virustotal") and "triage" not in body
 
 
 def main() -> int:

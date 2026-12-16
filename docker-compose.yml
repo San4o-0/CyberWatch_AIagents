@@ -59,9 +59,9 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cyberwatch}:${POSTGRES_PASSWORD:-cyberwatch}@postgres:5432/${POSTGRES_DB:-cyberwatch}
       MCP_ENV_FILE: /run/secrets/mcp_env
-      # Comma-separated subset of: virustotal,urlscan,hibp,domain,username,triage.
+      # Comma-separated subset of: virustotal,urlscan,hibp,domain,username.
       # Fewer servers = less RAM. The lite profile starts only the first four.
-      MCP_SERVERS: ${MCP_SERVERS:-virustotal,urlscan,hibp,domain,username,triage}
+      MCP_SERVERS: ${MCP_SERVERS:-virustotal,urlscan,hibp,domain,username}
       TMPDIR: /quarantine
       LAB_MODE: ${LAB_MODE:-false}
       LAB_TARGETS: ${LAB_TARGETS:-http://juice-shop:3000}
@@ -127,6 +127,13 @@ services:
     build: ./analyzer
     networks:
       - analysis
+    environment:
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+      CLAMAV_TIMEOUT_S: 180
+    depends_on:
+      clamav:
+        condition: service_started
     read_only: true
     tmpfs:
       - /tmp:size=200m,noexec,nosuid,nodev
@@ -151,6 +158,35 @@ services:
       timeout: 6s
       retries: 5
       start_period: 10s
+
+  # Local antivirus engine (ClamAV): no host mounts, no published ports, no internet.
+  # The image ships with a signature database; refresh it with `docker compose pull clamav`.
+  clamav:
+    image: clamav/clamav:stable
+    networks:
+      - analysis
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+      CLAMD_CONF_StreamMaxLength: 160M
+      CLAMD_CONF_MaxFileSize: 160M
+      CLAMD_CONF_MaxScanSize: 200M
+      CLAMD_CONF_MaxThreads: "2"
+      CLAMD_CONF_MaxQueue: "10"
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1280m
+    cpus: 2.0
+    pids_limit: 128
+    logging: *default-logging
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
 
   frontend:
     build: ./frontend

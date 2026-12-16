@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     mcp_autostart: bool = True
     # Comma-separated subset of the known MCP servers. Fewer servers use less
     # RAM; unknown names are ignored by McpHub.
-    mcp_servers: str = "virustotal,urlscan,hibp,domain,username,triage"
+    mcp_servers: str = "virustotal,urlscan,hibp,domain,username"
 
     lab_mode: bool = False
     # Only prefills the UI; the lab target allowlist is disabled.

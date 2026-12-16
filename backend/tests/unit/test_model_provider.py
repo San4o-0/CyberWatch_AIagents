@@ -48,6 +48,24 @@ async def test_opencode_go_session_header(monkeypatch: pytest.MonkeyPatch) -> No
     }
 
 
+async def test_opencode_go_always_receives_session_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "openai_api_key", "oc_sk_test")
+    monkeypatch.setattr(settings, "openai_model", "deepseek-v4.1-flash")
+    monkeypatch.setattr(
+        settings,
+        "openai_base_url",
+        "https://opencode.ai/inference/go/openai/v1",
+    )
+    client = ModelClient()
+    fake = FakeClient()
+    client._client = fake  # noqa: SLF001
+    turn = await client.chat([{"role": "user", "content": "hello"}])
+    assert turn is not None
+    assert fake.chat.completions.kwargs["extra_headers"] == {"x-opencode-session": "ses_cyberwatch"}
+
+
 async def test_no_session_header_for_other_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "openai_api_key", "sk-test")
     monkeypatch.setattr(settings, "openai_model", "gpt-4o-mini")
@@ -86,3 +104,11 @@ def test_markdown_is_turned_into_plain_text() -> None:
     assert to_plain_text(text) == (
         "Підсумок\n1. SQL Injection (високий)\n• Додайте CSP\n• Оновіть сервер"
     )
+
+
+def test_chat_system_prompt_does_not_ask_for_json() -> None:
+    from app.agent.model import CHAT_SYSTEM_PROMPT, SYSTEM_PROMPT
+
+    assert "лише валідний JSON" in SYSTEM_PROMPT
+    assert "лише валідний JSON" not in CHAT_SYSTEM_PROMPT
+    assert "без JSON" in CHAT_SYSTEM_PROMPT

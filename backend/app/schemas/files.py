@@ -31,7 +31,6 @@ class FileCheckResponse(BaseModel):
 class FileOptions(BaseModel):
     max_upload_mb: int
     virustotal: bool
-    triage: bool
     analyzer: bool
 
 
@@ -46,5 +45,4 @@ class FileJobOut(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     static: dict[str, Any]
     virustotal: dict[str, Any]
-    triage: dict[str, Any]
     check_id: uuid.UUID | None = None
