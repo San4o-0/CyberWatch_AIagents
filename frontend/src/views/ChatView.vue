@@ -71,12 +71,19 @@ const examples = [
     icon: '⌂',
     text: 'Зроби аудит сайту https://example.com',
   },
-  {
-    label: 'Повне сканування',
-    icon: '⚡',
-    text: 'Запусти повне сканування http://juice-shop:3000',
-  },
 ]
+
+// Empty-state cards. They only put a template into the composer: nothing is checked and
+// nothing lands in the history until the person presses «Надіслати».
+const starters: { label: string; icon: string; hint: string; prompt?: string; file?: boolean }[] =
+  [
+    { label: 'Посилання', icon: '↗', hint: 'Домен, HTTPS, репутація, підробка бренду.', prompt: 'Перевір https://' },
+    { label: 'SMS або лист', icon: '!', hint: 'Ознаки шахрайства з цитатами з тексту.', prompt: 'Прийшла SMS: «' },
+    { label: 'Пошта у витоках', icon: '@', hint: 'Відомі витоки, дати, що змінити першим.', prompt: 'Перевір мою пошту ' },
+    { label: 'Файл', icon: '+', hint: 'Чи не програма під виглядом документа.', file: true },
+    { label: 'Нікнейм', icon: '#', hint: 'Публічні профілі на популярних сайтах.', prompt: 'Перевір нікнейм ' },
+    { label: 'Аудит сайту', icon: '⌂', hint: 'Заголовки безпеки, HTTPS, DNS — без атак.', prompt: 'Зроби аудит сайту https://' },
+  ]
 
 const chatStages = [
   'Аналізую запит…',
@@ -99,7 +106,7 @@ const labStages = [
 const CHAT_HINT = 'Зазвичай це займає до 15 секунд, зі скануванням — до 90.'
 
 const greeting =
-  'Вітаю! Надішліть посилання, домен, адресу пошти, нікнейм, текст підозрілого повідомлення або перетягніть сюди файл. Можу зробити аудит сайту («аудит https://…») чи запропонувати повне сканування вразливостей. Усе перевірю в доступних джерелах і поясню простими словами.'
+  'Вітаю! Надішліть посилання, SMS, пошту, нікнейм або файл — перевірю в доступних джерелах і поясню простими словами.'
 
 let nextId = 1
 let progressTimer: ReturnType<typeof setInterval> | undefined
@@ -143,7 +150,10 @@ function addMessage(message: Omit<ChatMessage, 'id' | 'time'>): ChatMessage {
 
 function scrollToBottom(): void {
   const element = listRef.value
-  if (element) element.scrollTop = element.scrollHeight
+  if (!element) return
+  // Before the first message the log holds the greeting and the start cards: keep its top in
+  // view instead of scrolling the greeting away on small screens.
+  element.scrollTop = hasUserMessage.value ? element.scrollHeight : 0
 }
 
 function startProgress(stages = chatStages, stepMs = 3000, hint = CHAT_HINT): void {
@@ -254,8 +264,7 @@ function formatSize(bytes: number): string {
 async function handleFile(file: File): Promise<void> {
   if (loading.value) return
   error.value = ''
-  pendingActions.value = []
-  labOffer.value = null
+  dropPendingConsent()
   addMessage({ role: 'user', text: `Файл: ${file.name} (${formatSize(file.size)})` })
   loading.value = true
   startProgress(
@@ -380,12 +389,20 @@ function declineLabOffer(): void {
   addMessage({ role: 'assistant', text: 'Добре, сканування не запускаю.' })
 }
 
+// A new request replaces an unanswered consent card; say so instead of dropping it silently.
+function dropPendingConsent(): void {
+  if (!pendingActions.value.length && !labOffer.value) return
+  pendingActions.value = []
+  labOffer.value = null
+  addMessage({ role: 'assistant', text: 'Попередній запит на згоду скасовано.' })
+}
+
 async function send(text?: string): Promise<void> {
   const content = (text ?? input.value).trim()
   if (!content || loading.value) return
   error.value = ''
   input.value = ''
-  pendingActions.value = []
+  dropPendingConsent()
   addMessage({ role: 'user', text: content })
   loading.value = true
   startProgress()
@@ -507,99 +524,19 @@ onUnmounted(() => {
       <span>Файл не залишає ваш комп’ютер: у VirusTotal іде лише його SHA-256.</span>
     </div>
 
-    <header v-if="!hasUserMessage" class="chat-hero">
-      <div class="chat-hero-copy">
+    <header v-if="!hasUserMessage" class="chat-intro">
+      <div>
         <p class="eyebrow">Перевірка кіберзагроз</p>
         <h1>Чим можу допомогти?</h1>
-        <p class="muted">
-          Посилання, сайт, домен, пошта у витоках, нікнейм, підозріле повідомлення або файл.
-          Аудит і повне сканування сайту — теж звідси. Нове сканування — лише після вашої
-          згоди.
-        </p>
-        <div class="hero-tags">
-          <span class="hero-tag">URL і домени</span>
-          <span class="hero-tag">Витоки пошти</span>
-          <span class="hero-tag">Публічні акаунти</span>
-          <span class="hero-tag">Фішинг у повідомленнях</span>
-          <span class="hero-tag">Файли</span>
-          <span class="hero-tag">Аудит сайту</span>
-          <span class="hero-tag">Повне сканування</span>
-        </div>
-        <div class="hero-actions">
-          <RouterLink class="hero-cta" to="/tips">
-            Поради з кібергігієни <span aria-hidden="true">→</span>
-          </RouterLink>
-          <span class="hero-note">Без паролів, без зайвих даних, з поясненням ризику</span>
-        </div>
       </div>
-      <div class="hero-orbit" aria-hidden="true">
-        <span class="orbit-ring orbit-ring-a"></span>
-        <span class="orbit-ring orbit-ring-b"></span>
-        <span class="orbit-core">CW</span>
-      </div>
+      <p class="muted">
+        Посилання, SMS, пошта, нікнейм, файл або аудит сайту. Назовні нічого не йде без вашої
+        згоди.
+      </p>
     </header>
 
-    <section v-if="!hasUserMessage" class="home-start" aria-label="Швидкий старт">
-      <button
-        class="start-card"
-        type="button"
-        :disabled="loading"
-        @click="send('Чи безпечно переходити за https://privat-bank24.com/login?')"
-      >
-        <span class="start-icon" aria-hidden="true">↗</span>
-        <strong>Перевірити посилання</strong>
-        <span>Домен, HTTPS, репутація та схожість на підробку бренду.</span>
-        <span class="start-arrow">Почати перевірку →</span>
-      </button>
-      <button
-        class="start-card"
-        type="button"
-        :disabled="loading"
-        @click="send('Перевір мою пошту test@hibp-integration-tests.com на витоки')"
-      >
-        <span class="start-icon" aria-hidden="true">@</span>
-        <strong>Перевірити пошту</strong>
-        <span>Відомі витоки, дати, типи даних і що змінити першим.</span>
-        <span class="start-arrow">Перевірити витоки →</span>
-      </button>
-      <button
-        class="start-card"
-        type="button"
-        :disabled="loading"
-        @click="send('Перевір нікнейм soxoj і покажи публічні акаунти')"
-      >
-        <span class="start-icon" aria-hidden="true">#</span>
-        <strong>Перевірити нікнейм</strong>
-        <span>Публічні профілі на популярних сайтах і цифровий слід.</span>
-        <span class="start-arrow">Знайти акаунти →</span>
-      </button>
-      <button class="start-card" type="button" :disabled="loading" @click="openFilePicker">
-        <span class="start-icon" aria-hidden="true">+</span>
-        <strong>Перевірити файл</strong>
-        <span>Чи не програма під виглядом документа і чи відомий файл антивірусам.</span>
-        <span class="start-arrow">Вибрати файл →</span>
-      </button>
-      <button
-        class="start-card"
-        type="button"
-        :disabled="loading"
-        @click="insertPrompt('Зроби аудит сайту https://')"
-      >
-        <span class="start-icon" aria-hidden="true">⌂</span>
-        <strong>Аудит сайту</strong>
-        <span>Заголовки безпеки, HTTPS, DNS і приватність — без атак.</span>
-        <span class="start-arrow">Почати аудит →</span>
-      </button>
-      <RouterLink class="start-card" to="/tips">
-        <span class="start-icon" aria-hidden="true">✦</span>
-        <strong>Захистити себе</strong>
-        <span>Паролі, 2FA, фішинг, шахрайство та безпека застосунків.</span>
-        <span class="start-arrow">Відкрити поради →</span>
-      </RouterLink>
-    </section>
-
     <div class="chat-shell" :class="{ 'with-report': hasActiveReport && reportOpen }">
-      <section class="chat-main" :class="{ 'chat-main-empty': !hasUserMessage }">
+      <section class="chat-main">
         <div v-if="hasUserMessage" class="chat-topbar no-print">
           <div class="chat-topbar-title">
             <strong>CyberWatch</strong>
@@ -667,6 +604,20 @@ onUnmounted(() => {
             <span class="message-time">{{ message.time }}</span>
           </article>
 
+          <div v-if="!hasUserMessage && !loading" class="home-start home-start-inline">
+            <template v-for="item in starters" :key="item.label">
+              <button
+                class="start-card"
+                type="button"
+                @click="item.file ? openFilePicker() : insertPrompt(item.prompt ?? '')"
+              >
+                <span class="start-icon" aria-hidden="true">{{ item.icon }}</span>
+                <strong>{{ item.label }}</strong>
+                <span>{{ item.hint }}</span>
+              </button>
+            </template>
+          </div>
+
           <article v-if="loading" class="message assistant">
             <div class="message-bubble progress-bubble">
               <span class="spinner" aria-hidden="true"></span>
@@ -714,7 +665,7 @@ onUnmounted(() => {
             <button
               class="primary-button"
               type="button"
-              :disabled="!labConsent || labBusy"
+              :disabled="!labConsent || labBusy || loading"
               @click="runLabScan"
             >
               {{ labBusy ? 'ZAP сканує…' : 'Запустити сканування' }}
@@ -783,9 +734,6 @@ onUnmounted(() => {
           </button>
         </form>
         <div class="composer-tools no-print">
-          <button class="tool-chip" type="button" :disabled="loading" @click="openFilePicker">
-            + Файл
-          </button>
           <button
             class="tool-chip"
             type="button"
@@ -884,11 +832,33 @@ onUnmounted(() => {
   grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
 }
 
+.chat-intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.chat-intro h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
+}
+
+.chat-intro .muted {
+  margin: 0;
+  max-width: 460px;
+  font-size: 0.9rem;
+}
+
+/* The chat keeps its height in the empty state too, so the composer is on screen at once
+   and nothing jumps after the first message. */
 .chat-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  height: min(72vh, 820px);
+  height: min(70vh, 820px);
   padding: 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -896,13 +866,19 @@ onUnmounted(() => {
   box-shadow: var(--shadow);
 }
 
-.chat-main-empty {
-  height: auto;
-  min-height: 0;
+.home-start-inline {
+  margin: 6px 2px 10px;
 }
 
-.chat-main-empty .chat-log {
-  max-height: 300px;
+.home-start-inline .start-card {
+  padding: 14px;
+  gap: 6px;
+}
+
+.home-start-inline .start-icon {
+  width: 34px;
+  height: 34px;
+  font-size: 0.95rem;
 }
 
 .chat-topbar {
@@ -937,14 +913,17 @@ onUnmounted(() => {
   padding: 12px 2px;
 }
 
-.chat-main-empty .chat-log {
-  flex: 0 1 auto;
-  min-height: 0;
-}
-
 .chat-main .composer {
   flex: 0 0 auto;
   margin-top: 8px;
+}
+
+/* A textarea keeps its intrinsic width inside flex unless told otherwise; with the «+»
+   button beside it that pushed «Надіслати» off a phone screen. */
+.chat-main .composer textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
 }
 
 .quick-actions {
@@ -1057,7 +1036,9 @@ onUnmounted(() => {
   margin-top: 10px;
 }
 
-.report-panel :deep(.report-print) {
+/* The panel has its own «Надрукувати»; the cards' print buttons would be a second copy. */
+.report-panel :deep(.report-print),
+.report-panel :deep(.report-pdf) {
   display: none;
 }
 
@@ -1198,6 +1179,16 @@ onUnmounted(() => {
   .composer-tools .composer-hint {
     display: none;
   }
+
+  .chat-main .send-button {
+    min-width: 0;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .home-start-inline {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media print {
@@ -1207,7 +1198,7 @@ onUnmounted(() => {
 
   .chat-main,
   .chat-topbar,
-  .chat-hero,
+  .chat-intro,
   .home-start,
   .quick-actions,
   .composer,

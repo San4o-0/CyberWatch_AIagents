@@ -115,7 +115,7 @@ function printReport(): void {
       <div class="sources">
         <span v-for="source in report.sources" :key="source" class="source-tag">{{ source }}</span>
       </div>
-      <button class="secondary-button no-print" type="button" @click="printReport">
+      <button class="secondary-button report-pdf no-print" type="button" @click="printReport">
         Зберегти PDF
       </button>
     </footer>
