@@ -199,6 +199,10 @@ def detect_intent(message: str) -> Intent | None:
         return Intent.URL
 
     if email:
+        # A forwarded letter that quotes an address («лист від support@…») is a message to
+        # analyse, not a breach check of that address; a bare or short address is the check.
+        if len(cues) >= 2 and len(text) > 40 and text.strip() != email:
+            return Intent.MESSAGE
         return Intent.EMAIL
 
     if _EMAIL_INTENT_RE.search(text):

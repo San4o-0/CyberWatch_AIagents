@@ -273,3 +273,26 @@ async def test_site_report_explains_the_newest_posture_check(db_session: AsyncSe
     assert captured["kind"] == "engagement"
     assert captured["findings"][0]["text"].startswith("[medium] HSTS відсутній")
     assert "Увімкніть HSTS." in without_model.reply
+
+
+async def test_forwarded_message_keeps_the_quoted_email_masked(db_session: AsyncSession) -> None:
+    """A bare address is an e-mail check; an address quoted in a forwarded message is not a
+    link, and the stored title of that message check masks it."""
+    user = await make_user(db_session, "hub-masked@example.com")
+    runner = AgentRunner(hub=FakeHub({}), model=SilentModel([]))
+
+    bare = await runner.run(db_session, user.id, "oleksandr.tkach@example.com")
+    assert bare.report is not None
+    # The e-mail path ran (the fake hub has no breach data, hence the warning), masked.
+    assert bare.target_display == "o***@example.com"
+    assert any("HIBP" in warning for warning in bare.warnings)
+
+    forwarded = await AgentRunner(hub=FakeHub({}), model=SilentModel([])).run(
+        db_session,
+        user.id,
+        "Терміново! Лист від ivan.petrenko@example.com: підтвердіть картку протягом 10 хвилин",
+    )
+    assert forwarded.report is not None
+    assert forwarded.report.breach_source is None
+    assert "ivan.petrenko" not in (forwarded.target_display or "")
+    assert "i***@example.com" in (forwarded.target_display or "")

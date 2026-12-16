@@ -30,7 +30,7 @@ from app.agent.signals import (
 )
 from app.analysis.domains import registrable_domain
 from app.analysis.extract_links import MAX_LINKS_PER_MESSAGE, extract_links
-from app.analysis.masking import hash_target, mask_email
+from app.analysis.masking import hash_target, mask_email, mask_emails_in_text
 from app.analysis.message_cues import detect_cues
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import RiskSignal
@@ -501,7 +501,9 @@ async def collect_message(message: str, caller: ToolCaller) -> Collected:
     cues = detect_cues(message)
     collected = Collected(
         kind=CheckKind.MESSAGE,
-        target_display=message.strip().replace("\n", " ")[:200],
+        # The forwarded text may quote someone's e-mail: it is masked in the history and the
+        # report title the same way the chat message itself is.
+        target_display=mask_emails_in_text(message.strip().replace("\n", " "))[:200],
         target_hash=hash_target(message),
         message_text=message,
     )

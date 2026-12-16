@@ -25,6 +25,10 @@ from app.enums import Intent
         ("Перевір мою пошту на витоки", Intent.EMAIL),
         ("oleksandr.tkach@oa.edu.ua", Intent.EMAIL),
         ("ivan.petrenko@example.com", Intent.EMAIL),
+        (
+            "Терміново! Лист від ivan.petrenko@example.com: підтвердіть картку протягом 10 хвилин",
+            Intent.MESSAGE,
+        ),
         ("Перевір нікнейм soxoj", Intent.USERNAME),
         ("Мій username: test_user, чи є публічні акаунти?", Intent.USERNAME),
         ("Знайди акаунти за ніком @soxoj", Intent.USERNAME),
