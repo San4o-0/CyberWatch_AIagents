@@ -201,3 +201,75 @@ async def test_scan_confirmed_in_the_chat_is_remembered_there(
     assert captured["kind"] == "lab"
     assert captured["target"] == "http://juice-shop:3000/"
     assert captured["findings"][0]["text"].startswith("[High] SQL Injection")
+
+
+async def test_site_report_explains_the_newest_posture_check(db_session: AsyncSession) -> None:
+    """A posture check from the site-owner page is explained by the main chat, so the page
+    needs no chat of its own; a newer ZAP scan would win instead."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.models import EngagementRun, LabScan
+
+    user = await make_user(db_session, "hub-posture@example.com")
+    earlier = datetime.now(UTC) - timedelta(hours=1)
+    db_session.add(
+        LabScan(
+            user_id=user.id,
+            target_display="http://t/",
+            target_hash="h1",
+            risk_level="high",
+            status="completed",
+            report={"alerts": [{"name": "SQL Injection", "risk": "High"}]},
+            created_at=earlier,
+        )
+    )
+    db_session.add(
+        EngagementRun(
+            user_id=user.id,
+            engagement_id="CW-1",
+            target_display="https://example.com/",
+            target_hash="h2",
+            mode="lab",
+            risk_level="medium",
+            status="completed",
+            report={
+                "risk_level": "medium",
+                "requests_used": 3,
+                "limitations": "posture only",
+                "findings": [
+                    {
+                        "id": "F-001",
+                        "check_id": "hsts",
+                        "severity": "medium",
+                        "title": "HSTS відсутній",
+                        "details": "Заголовок Strict-Transport-Security не надсилається.",
+                        "fix": "Увімкніть HSTS.",
+                    }
+                ],
+            },
+            ledger_head="abc",
+            created_at=earlier + timedelta(minutes=30),
+        )
+    )
+    await db_session.commit()
+
+    captured: dict[str, Any] = {}
+
+    class PostureModel(FakeModel):
+        async def engagement_chat(
+            self, question: str, context: dict[str, Any], history: list[Any], **_: Any
+        ) -> ModelTurn | None:
+            captured.update(context)
+            return turn(content="Почніть з HSTS.")
+
+    with_model = await AgentRunner(hub=FakeHub({}), model=PostureModel([])).run(
+        db_session, user.id, "Поясни результати останнього огляду сайту"
+    )
+    without_model = await AgentRunner(hub=FakeHub({}), model=SilentModel([])).run(
+        db_session, user.id, "Що знайшов огляд?"
+    )
+
+    assert with_model.reply == "Почніть з HSTS."
+    assert captured["kind"] == "engagement"
+    assert captured["findings"][0]["text"].startswith("[medium] HSTS відсутній")
+    assert "Увімкніть HSTS." in without_model.reply

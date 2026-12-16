@@ -52,6 +52,9 @@ class SilentModel(FakeModel):
     async def lab_explain(self, *args: Any, **kwargs: Any) -> ModelTurn | None:
         return None
 
+    async def engagement_chat(self, *args: Any, **kwargs: Any) -> ModelTurn | None:
+        return None
+
 
 @pytest.mark.parametrize(
     ("message", "intent"),

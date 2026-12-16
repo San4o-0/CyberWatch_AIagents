@@ -13,6 +13,7 @@ from app.enums import Intent
         ("Перевір заголовки безпеки на https://example.com", Intent.AUDIT),
         ("Проскануй http://juice-shop:3000 на вразливості", Intent.LAB_SCAN),
         ("Запусти повне сканування https://example.com", Intent.LAB_SCAN),
+        ("Поясни результати останнього огляду сайту", Intent.LAB_REPORT),
         (
             "Терміново! На вашому сайті знайдено вразливість, оновіть пароль за "
             "https://bad.example/fix протягом 10 хвилин, інакше акаунт заблоковано",

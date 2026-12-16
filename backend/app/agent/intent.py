@@ -95,6 +95,9 @@ _LAB_RESULT_RE = re.compile(
     r"(результат\w*|звіт\w*|останн\w*|\bмо(го|їх|ї|й)\b|що\s+(знайш\w*|показ\w*))",
     re.IGNORECASE,
 )
+# The owner's posture check («огляд сайту» on the site-owner page) is also «the latest
+# site report» the chat can explain.
+_SITE_REPORT_RE = re.compile(r"(огляд\w*|оцінк\w*\s+сайт\w*|posture)", re.IGNORECASE)
 # A site owner asking for the passive audit of one address: headers, HTTPS, DNS, privacy.
 _AUDIT_RE = re.compile(
     r"(аудит\w*|заголовк\w*|security\s+headers|posture|\bhsts\b|\bcsp\b|"
@@ -139,7 +142,11 @@ def detect_intent(message: str) -> Intent | None:
         return Intent.HISTORY
 
     has_target = bool(extract_links(text) or extract_email(text))
-    if not has_target and _LAB_SCAN_RE.search(text) and _LAB_RESULT_RE.search(text):
+    if (
+        not has_target
+        and (_LAB_SCAN_RE.search(text) or _SITE_REPORT_RE.search(text))
+        and _LAB_RESULT_RE.search(text)
+    ):
         return Intent.LAB_REPORT
     if not has_target and _FOLLOW_UP_RE.search(text) and not _GENERAL_QUESTION_RE.search(text):
         return Intent.FOLLOW_UP

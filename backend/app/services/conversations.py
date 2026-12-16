@@ -155,6 +155,37 @@ def lab_scan_context(target: str, status: str, report: LabReport) -> dict[str, A
     }
 
 
+def engagement_context(target: str, status: str, report: dict[str, Any]) -> dict[str, Any]:
+    """The owner's posture check (scope-bound read-only run) in the same follow-up shape."""
+    findings = []
+    recommendations = []
+    for item in (report.get("findings") or [])[:8]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or item.get("id") or "знахідка")
+        text = f"[{item.get('severity', 'info')}] {title}: {item.get('details') or ''}".strip()
+        if item.get("fix"):
+            text += f" Що зробити: {item['fix']}"
+            recommendations.append(str(item["fix"]))
+        findings.append(
+            {"signal_id": str(item.get("id") or item.get("check_id") or title), "text": text}
+        )
+    return {
+        "kind": "engagement",
+        "target": target,
+        "status": status,
+        "risk_level": str(report.get("risk_level") or "unknown"),
+        "summary": (
+            f"Огляд сайту {target}: {len(findings)} знахідок, "
+            f"{report.get('requests_used', '?')} read-only запитів."
+        ),
+        "findings": findings,
+        "recommendations": recommendations[:5],
+        "limitations": report.get("limitations"),
+        "sources": ["engagement"],
+    }
+
+
 async def latest_context(
     session: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID
 ) -> dict[str, Any] | None:

@@ -54,6 +54,7 @@ from app.db.models import (
     ChatMessage,
     Check,
     Conversation,
+    EngagementRun,
     LabScan,
     PendingAction,
     Signal,
@@ -69,6 +70,7 @@ from app.schemas.audit import AuditReport
 from app.schemas.chat import ChatResponse, LabOffer, PendingActionOut, Report
 from app.services.conversations import (
     audit_context,
+    engagement_context,
     get_or_create_conversation,
     latest_context,
     remember_check,
@@ -1105,6 +1107,7 @@ class AgentRunner:
         user_id: uuid.UUID,
         message: str,
     ) -> ChatResponse:
+        """Explain the newest site result: a ZAP scan or the owner's posture check."""
         scan = (
             await session.scalar(
                 select(LabScan)
@@ -1115,13 +1118,29 @@ class AgentRunner:
             if self._persist
             else None
         )
+        posture = (
+            await session.scalar(
+                select(EngagementRun)
+                .where(EngagementRun.user_id == user_id)
+                .order_by(EngagementRun.created_at.desc())
+                .limit(1)
+            )
+            if self._persist
+            else None
+        )
+        if posture is not None and (
+            scan is None
+            or (posture.created_at and scan.created_at and posture.created_at > scan.created_at)
+        ):
+            return await self._posture_report_response(run, conversation, posture, message)
         if scan is None:
             return self._response(
                 run,
                 conversation,
                 RunStatus.COMPLETED,
-                "У вас ще немає сканів вразливостей. Запустіть повне сканування на сторінці "
-                "«Оцінка сайту», після чого я поясню результат.",
+                "У вас ще немає сканів вразливостей. Напишіть «повне сканування https://…» "
+                "або скористайтесь сторінкою «Для власників сайтів», після чого я поясню "
+                "результат.",
             )
         report = scan.report or {}
         context = lab_context(
@@ -1143,6 +1162,38 @@ class AgentRunner:
         ]
         return self._response(
             run, conversation, RunStatus.COMPLETED, reply or lab_template(context)
+        )
+
+    async def _posture_report_response(
+        self,
+        run: AgentRun,
+        conversation: Conversation,
+        posture: EngagementRun,
+        message: str,
+    ) -> ChatResponse:
+        context = engagement_context(posture.target_display, posture.status, posture.report or {})
+        turn = (
+            await self._call_model(
+                lambda: self.model.engagement_chat(
+                    message, context, [], session_id=str(conversation.id)
+                )
+            )
+            if self.model.available
+            else None
+        )
+        reply = to_plain_text(turn.content or "") if turn else ""
+        if contains_profanity(reply):
+            reply = ""
+        run.steps = [
+            *(run.steps or []),
+            {
+                "type": "lab_report",
+                "engagement_run_id": str(posture.id),
+                "by": "model" if reply else "template",
+            },
+        ]
+        return self._response(
+            run, conversation, RunStatus.COMPLETED, reply or _follow_up_template(context)
         )
 
     async def _call_model(
