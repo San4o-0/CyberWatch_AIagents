@@ -185,66 +185,62 @@ function printReport(): void {
       </p>
 
       <template v-else>
-        <div class="alert-table-wrap">
-          <table class="alert-table">
-            <thead>
-              <tr>
-                <th>Ризик</th>
-                <th>Сповіщення</th>
-                <th>URL</th>
-                <th><span class="sr-only">Дії</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="item in pagedAlerts" :key="item.key">
-                <tr class="alert-row">
-                  <td>
-                    <span
-                      v-if="item.alert.risk.toLowerCase() === 'informational'"
-                      class="risk-badge risk-info compact"
-                    >
-                      Інформаційний
-                    </span>
-                    <RiskBadge v-else :level="alertLevel(item.alert.risk)" compact />
-                  </td>
-                  <td>
-                    <strong>{{ formatAlert(item.alert) }}</strong>
-                    <span v-if="(item.alert.count ?? 1) > 1" class="source-tag">
-                      ×{{ item.alert.count }}
-                    </span>
-                    <span v-if="item.alert.confidence" class="source-tag">
-                      confidence {{ item.alert.confidence }}
-                    </span>
-                  </td>
-                  <td class="break-all alert-url">
-                    <span v-if="item.alert.url">{{ item.alert.url }}</span>
-                    <span v-else class="muted">—</span>
-                  </td>
-                  <td class="alert-actions">
-                    <button
-                      class="link-button"
-                      type="button"
-                      :aria-expanded="expanded.has(item.key)"
-                      @click="toggle(item.key)"
-                    >
-                      {{ expanded.has(item.key) ? 'Згорнути' : 'Деталі' }}
-                    </button>
-                  </td>
-                </tr>
-                <tr v-if="expanded.has(item.key)" class="alert-details-row">
-                  <td colspan="4">
-                    <p v-if="item.alert.description">
-                      {{ item.alert.description }}
-                    </p>
-                    <p v-if="item.alert.solution" class="muted">
-                      Рекомендація: {{ item.alert.solution }}
-                    </p>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
+        <ul class="alert-list">
+          <li
+            v-for="item in pagedAlerts"
+            :key="item.key"
+            class="alert-item"
+            :class="`alert-item-${alertLevel(item.alert.risk)}`"
+          >
+            <div class="alert-item-top">
+              <span
+                v-if="item.alert.risk.toLowerCase() === 'informational'"
+                class="risk-badge risk-info compact"
+              >
+                Інформаційний
+              </span>
+              <RiskBadge v-else :level="alertLevel(item.alert.risk)" compact />
+              <strong class="alert-name">{{ formatAlert(item.alert) }}</strong>
+            </div>
+
+            <div v-if="(item.alert.count ?? 1) > 1 || item.alert.confidence" class="alert-tags">
+              <span v-if="(item.alert.count ?? 1) > 1" class="source-tag">
+                повторів: {{ item.alert.count }}
+              </span>
+              <span v-if="item.alert.confidence" class="source-tag">
+                впевненість: {{ item.alert.confidence }}
+              </span>
+            </div>
+
+            <p v-if="item.alert.url" class="alert-url-line">
+              <span class="alert-url-label">URL</span>
+              <a
+                :href="item.alert.url"
+                class="alert-url-value"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ item.alert.url }}</a
+              >
+            </p>
+
+            <button
+              v-if="item.alert.description || item.alert.solution"
+              class="link-button alert-toggle"
+              type="button"
+              :aria-expanded="expanded.has(item.key)"
+              @click="toggle(item.key)"
+            >
+              {{ expanded.has(item.key) ? 'Згорнути' : 'Деталі та рекомендація' }}
+            </button>
+
+            <div v-if="expanded.has(item.key)" class="alert-detail">
+              <p v-if="item.alert.description">{{ item.alert.description }}</p>
+              <p v-if="item.alert.solution" class="alert-fix">
+                <strong>Що зробити:</strong> {{ item.alert.solution }}
+              </p>
+            </div>
+          </li>
+        </ul>
 
         <PaginationBar
           v-model:page="page"
@@ -272,3 +268,103 @@ function printReport(): void {
     </footer>
   </article>
 </template>
+
+<style scoped>
+/* Stacked cards instead of a table: the report also renders inside the narrow chat panel,
+   where a 4-column table squeezed URLs to one character per line. */
+.alert-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.alert-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.alert-item-high {
+  border-left-color: #b42318;
+}
+.alert-item-medium {
+  border-left-color: #b54708;
+}
+.alert-item-low {
+  border-left-color: #175cd3;
+}
+.alert-item-unknown {
+  border-left-color: var(--line-strong);
+}
+
+.alert-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.alert-name {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.alert-url-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+}
+
+.alert-url-label {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.alert-url-value {
+  min-width: 0;
+  /* Break only long tokens like a URL, keeping whole words intact. */
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.alert-toggle {
+  margin-top: 8px;
+}
+
+.alert-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.alert-detail p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.alert-fix {
+  margin-bottom: 0;
+}
+</style>
