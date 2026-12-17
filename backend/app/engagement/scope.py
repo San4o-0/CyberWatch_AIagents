@@ -67,8 +67,12 @@ def _normalize_path(path: str) -> str:
     return path or "/"
 
 
-def _validate_public_host(host: str) -> None:
-    """Reject loopback, private, link-local and metadata targets."""
+def _validate_public_host(host: str, *, allow_local: bool = False) -> None:
+    """Reject unsafe hosts; with allow_local, loopback/private LAN targets are permitted.
+
+    Cloud metadata addresses and link-local ranges stay blocked even when local targets
+    are allowed.
+    """
     host = host.strip().lower().rstrip(".")
     if not host:
         raise ScopeError("host is empty")
@@ -79,32 +83,40 @@ def _validate_public_host(host: str) -> None:
     except ValueError:
         pass
     else:
-        if (
-            not address.is_global
-            or address.is_private
-            or address.is_loopback
-            or address.is_link_local
+        unsafe = (
+            address.is_link_local
             or address.is_multicast
             or address.is_reserved
             or address.is_unspecified
-        ):
+            or (not address.is_global and not address.is_private and not address.is_loopback)
+        )
+        if allow_local:
+            if unsafe:
+                raise ScopeError("non-public host")
+            return
+        if unsafe or address.is_private or address.is_loopback or not address.is_global:
             raise ScopeError("non-public host")
         return
 
-    if host == "localhost" or host.endswith(".localhost"):
+    local_name = (
+        host == "localhost"
+        or host.endswith(".localhost")
+        or "." not in host
+        or host.endswith(_BLOCKED_SUFFIXES)
+    )
+    if local_name and not allow_local:
         raise ScopeError("non-public host")
-    if "." not in host:
-        raise ScopeError("non-public host")
-    if host.endswith(_BLOCKED_SUFFIXES):
+    if not allow_local and "." not in host:
         raise ScopeError("non-public host")
     labels = host.split(".")
-    if len(labels) < 2 or any(not _LABEL.match(label) for label in labels):
+    min_labels = 1 if allow_local else 2
+    if len(labels) < min_labels or any(not _LABEL.match(label) for label in labels):
         raise ScopeError("invalid host")
     if len(host) > 253:
         raise ScopeError("invalid host")
 
 
-def _parse_entry(raw: str) -> _Entry:
+def _parse_entry(raw: str, *, allow_local: bool = False) -> _Entry:
     text = raw.strip()
     if not text:
         raise ScopeError("scope entry is empty")
@@ -144,18 +156,27 @@ def _parse_entry(raw: str) -> _Entry:
     base = host[2:] if wildcard else host
     if "*" in base:
         raise ScopeError("only a leading '*.' wildcard is allowed")
-    _validate_public_host(base)
+    _validate_public_host(base, allow_local=allow_local)
     return _Entry(scheme=scheme, host=base, wildcard=wildcard, port=port, path=path)
 
 
 class Scope:
     """Allowlist + denylist with host, port, scheme and path matching."""
 
-    def __init__(self, targets: list[str], exclude: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        targets: list[str],
+        exclude: list[str] | None = None,
+        *,
+        allow_local: bool = False,
+    ) -> None:
         if not targets:
             raise ScopeError("scope needs at least one target")
-        self.targets = tuple(_parse_entry(item) for item in targets)
-        self.excluded = tuple(_parse_entry(item) for item in (exclude or []))
+        self.allow_local = allow_local
+        self.targets = tuple(_parse_entry(item, allow_local=allow_local) for item in targets)
+        self.excluded = tuple(
+            _parse_entry(item, allow_local=allow_local) for item in (exclude or [])
+        )
 
     def check(self, url: str) -> str:
         parts = urlsplit(url)
@@ -173,7 +194,7 @@ class Scope:
             raise ScopeError("invalid port in URL") from exc
         if port is None:
             port = 443 if scheme == "https" else 80
-        _validate_public_host(host)
+        _validate_public_host(host, allow_local=self.allow_local)
         path = _normalize_path(parts.path)
 
         if not any(entry.covers(scheme, host, port, path) for entry in self.targets):

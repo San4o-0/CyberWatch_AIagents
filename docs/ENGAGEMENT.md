@@ -12,8 +12,13 @@ hash-chained audit-ledger.
 1. **RoE** — `engagement_id`, `operator`, `authorized_by`, вікно `issued_at`/`expires_at`,
    `mode` (`lab`/`live`), `targets`, `exclude`, `phases`, `read_only`, `limits`.
 2. **Scope** — точний хост, `*.wildcard`, явний порт, схема http/https, path-prefix,
-   exclude. Приватні, loopback, link-local, metadata-хости й небезпечні entries
-   відхиляються.
+   exclude. За замовчуванням (`ALLOW_LOCAL_TARGETS=true`) дозволено локальні та приватні
+   цілі для оцінки й аудиту власних сайтів: `localhost`, `127.0.0.1`, `192.168.*`, `10.*`,
+   `*.local`, `host.docker.internal` (порт треба вказувати явно, наприклад
+   `localhost:5173`). Хмарні metadata-хости й link-local адреси (`169.254.*`) завжди
+   заблоковані. Для повного ZAP-сканування локального сайту на хості передавайте
+   `http://host.docker.internal:<порт>`, бо ZAP працює в контейнері. Щоб повернути старе
+   обмеження, виставте `ALLOW_LOCAL_TARGETS=false`.
 3. **Підпис** — `mode=live` приймається лише з HMAC-підписом і
    `CYBERWATCH_ROE_SECRET`; `mode=lab` у production заборонений.
 4. **Бюджет** — `limits.max_requests` (з жорстким серверним стелею

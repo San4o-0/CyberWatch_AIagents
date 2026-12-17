@@ -19,7 +19,11 @@ from app.agent.signals import (
 from app.analysis.masking import hash_target
 from app.analysis.normalize_url import InvalidUrlError, normalize_url
 from app.analysis.risk_score import Impact, RiskResult, RiskSignal, risk_score
-from app.analysis.ssrf_guard import host_is_public, is_forbidden_target
+from app.analysis.ssrf_guard import (
+    host_is_public,
+    is_forbidden_target,
+    is_local_or_private_host,
+)
 from app.audit.dns import build_dns_checks
 from app.audit.headers import build_header_checks
 from app.audit.privacy import build_tracker_check, privacy_notes
@@ -204,11 +208,13 @@ async def _ensure_public_url(value: str) -> Any:
         normalized = normalize_url(value)
     except InvalidUrlError as exc:
         raise AuditRefusedError(str(exc)) from exc
-    if is_forbidden_target(normalized.scheme, normalized.host):
-        raise AuditRefusedError("Внутрішні та службові адреси заборонені")
-    public = await host_is_public(normalized.host)
-    if public is False:
-        raise AuditRefusedError("Адреса вказує на внутрішню або приватну мережу")
+    local_allowed = settings.allow_local_targets and is_local_or_private_host(normalized.host)
+    if not local_allowed:
+        if is_forbidden_target(normalized.scheme, normalized.host):
+            raise AuditRefusedError("Внутрішні та службові адреси заборонені")
+        public = await host_is_public(normalized.host)
+        if public is False:
+            raise AuditRefusedError("Адреса вказує на внутрішню або приватну мережу")
     return normalized
 
 

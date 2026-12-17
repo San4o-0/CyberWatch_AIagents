@@ -207,6 +207,27 @@ async def test_lab_roe_is_rejected_in_production(
     assert "signed live RoE" in response.json()["detail"]
 
 
+async def test_local_target_with_port_is_allowed(
+    api_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "engagement_enabled", True)
+    monkeypatch.setattr(settings, "allow_local_targets", True)
+    monkeypatch.setattr(settings, "engagement_ledger_dir", "")
+    patch_http(monkeypatch)
+    headers = await register(api_client, "eng-local@example.com")
+    response = await api_client.post(
+        "/engagement/run",
+        headers=headers,
+        json={
+            "roe": roe_payload(targets=["localhost:5173"]),
+            "url": "http://localhost:5173/",
+            "confirmed": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["report"]["target"] == "http://localhost:5173/"
+
+
 async def test_chat_requires_auth(api_client: httpx.AsyncClient) -> None:
     response = await api_client.post("/engagement/chat", json={"message": "Що робити?"})
     assert response.status_code == 401

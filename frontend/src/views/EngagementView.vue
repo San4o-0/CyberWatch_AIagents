@@ -68,13 +68,22 @@ function targetHost(value = target.value): string {
   }
 }
 
+function targetAuthority(value = target.value): string {
+  try {
+    // `host` keeps a non-default port (localhost:5173), which local dev sites need.
+    return new URL(normalizeTarget(value)).host.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
 function operatorEmail(): string {
   return auth.state.user?.email || 'Власник сайту'
 }
 
 function autoRoe(): Record<string, unknown> {
   const now = new Date()
-  const host = targetHost()
+  const host = targetAuthority()
   return {
     engagement_id: `CW-${now.toISOString().slice(0, 10).replaceAll('-', '')}-${Math.floor(
       Math.random() * 900 + 100,
@@ -157,7 +166,7 @@ function useUrlAsTarget(): void {
     error.value = 'RoE: спочатку виправте JSON.'
     return
   }
-  const host = targetHost()
+  const host = targetAuthority()
   if (!host) {
     error.value = 'Некоректний URL цілі.'
     return

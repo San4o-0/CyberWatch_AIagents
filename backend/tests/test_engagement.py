@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from app.config import settings
 from app.engagement.ledger import GENESIS, AuditLedger, BudgetExceeded, LedgerError, RequestBudget
 from app.engagement.roe import (
     DEFAULT_SECRET_ENV,
@@ -114,9 +115,53 @@ def test_blank_target_is_rejected(tmp_path: Path) -> None:
 
 def test_private_target_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(DEFAULT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(settings, "allow_local_targets", False)
     write_roe(tmp_path / "roe.json", roe_payload(targets=["localhost"]))
     with pytest.raises(RoeError, match="non-public host"):
         load_roe(tmp_path / "roe.json", now=NOW)
+
+
+def test_local_targets_are_allowed_when_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(DEFAULT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(settings, "allow_local_targets", True)
+    write_roe(tmp_path / "roe.json", roe_payload(targets=["localhost:5173"]))
+    roe = load_roe(tmp_path / "roe.json", now=NOW)
+    roe.scope().check("http://localhost:5173/")
+    roe.scope().check("http://localhost:5173/api")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["169.254.169.254", "metadata.google.internal", "metadata.goog", "instance-data"],
+)
+def test_metadata_targets_stay_blocked_even_with_allow_local(entry: str) -> None:
+    with pytest.raises(ScopeError, match="non-public host"):
+        Scope([entry], allow_local=True)
+
+
+@pytest.mark.parametrize(
+    ("entry", "url"),
+    [
+        ("localhost:5173", "http://localhost:5173/"),
+        ("127.0.0.1:8000", "http://127.0.0.1:8000/health"),
+        ("192.168.1.20", "http://192.168.1.20/"),
+        ("10.0.0.5", "http://10.0.0.5/"),
+        ("dev.local:3000", "http://dev.local:3000/"),
+        ("host.docker.internal:5173", "http://host.docker.internal:5173/"),
+    ],
+)
+def test_scope_allows_local_when_enabled(entry: str, url: str) -> None:
+    Scope([entry], allow_local=True).check(url)
+
+
+def test_local_scope_still_enforces_allowlist() -> None:
+    scope = Scope(["localhost:5173"], allow_local=True)
+    with pytest.raises(ScopeError, match="outside the engagement scope"):
+        scope.check("http://localhost:5174/")
+    with pytest.raises(ScopeError, match="outside the engagement scope"):
+        scope.check("http://192.168.1.20/")
 
 
 def test_extra_keys_are_rejected(tmp_path: Path) -> None:

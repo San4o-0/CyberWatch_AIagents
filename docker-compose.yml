@@ -76,6 +76,7 @@ services:
       ENGAGEMENT_RATE_LIMIT_PER_HOUR: ${ENGAGEMENT_RATE_LIMIT_PER_HOUR:-5}
       ENGAGEMENT_MAX_REQUESTS: ${ENGAGEMENT_MAX_REQUESTS:-20}
       ENGAGEMENT_LEDGER_DIR: ${ENGAGEMENT_LEDGER_DIR:-/ledger}
+      ALLOW_LOCAL_TARGETS: ${ALLOW_LOCAL_TARGETS:-true}
       CYBERWATCH_ROE_SECRET: ${CYBERWATCH_ROE_SECRET:-}
     secrets:
       - mcp_env
@@ -229,6 +230,9 @@ services:
     # some networks, so the Docker Hub name is the portable default.
     image: zaproxy/zap-stable:latest
     command: "zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.key=${ZAP_API_KEY:-cyberwatch-lab} -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true"
+    # Lets ZAP inside Docker reach a local site running on the host as host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - juice-shop
     # Backend reaches ZAP internally at http://zap:8080.

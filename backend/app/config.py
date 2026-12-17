@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     zap_api_key: str = "cyberwatch-lab"
     lab_scan_timeout_s: int = 240
 
+    # Allow owner-facing site scans/audits of local and private hosts (localhost, 127.0.0.1,
+    # 192.168.*, *.local, host.docker.internal). Cloud metadata addresses stay blocked.
+    allow_local_targets: bool = True
+
     # Scope-bound read-only assessment. Off by default: the page explains how to enable it.
     engagement_enabled: bool = False
     engagement_require_operator_role: bool = False

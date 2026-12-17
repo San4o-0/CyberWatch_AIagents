@@ -96,6 +96,34 @@ def is_forbidden_target(scheme: str, host: str) -> bool:
     return address is not None and is_forbidden_ip(address)
 
 
+def is_local_or_private_host(host: str) -> bool:
+    """True for loopback/private LAN targets that an owner may scan locally.
+
+    Cloud metadata hostnames and link-local addresses are never local LAN targets.
+    """
+    clean = strip_host(host)
+    if not clean or clean in {
+        "metadata",
+        "metadata.google.internal",
+        "metadata.goog",
+        "instance-data",
+    }:
+        return False
+    address = parse_ip_literal(clean)
+    if address is not None:
+        if address.is_link_local or address.is_multicast or address.is_reserved:
+            return False
+        if address.is_unspecified:
+            return False
+        return bool(address.is_private or address.is_loopback)
+    return bool(
+        clean == "localhost"
+        or clean.endswith(".localhost")
+        or "." not in clean
+        or any(clean.endswith(suffix) for suffix in FORBIDDEN_HOST_SUFFIXES)
+    )
+
+
 async def resolve_host_addresses(host: str) -> list[str]:
     clean = strip_host(host)
     if not clean:

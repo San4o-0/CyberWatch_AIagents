@@ -7,7 +7,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.runner import AuditRefusedError, AuditRunner
+from app.audit.runner import AuditRefusedError, AuditRunner, _ensure_public_url
+from app.config import settings
 from app.db.models import SiteAudit, User
 from app.enums import RiskLevel, RunStatus
 from app.mcp_client.client import ToolResult
@@ -134,12 +135,30 @@ async def test_audit_report(db_session: AsyncSession) -> None:
     assert audits[0].risk_level == "medium"
 
 
-async def test_internal_audit_is_refused(db_session: AsyncSession) -> None:
+async def test_internal_audit_is_refused(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "allow_local_targets", False)
     user = await make_user(db_session, "refuse-audit@example.com")
     hub = FakeHub({})
     with pytest.raises(AuditRefusedError):
         await AuditRunner(hub=hub).run(db_session, user.id, "http://127.0.0.1/admin")
     assert hub.calls == []
+
+
+async def test_local_audit_target_is_allowed_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "allow_local_targets", True)
+    for value in ("http://localhost:5173/", "http://192.168.1.20/", "http://dev.local:3000/"):
+        normalized = await _ensure_public_url(value)
+        assert normalized.url == value
+
+
+async def test_metadata_audit_target_is_always_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "allow_local_targets", True)
+    with pytest.raises(AuditRefusedError):
+        await _ensure_public_url("http://169.254.169.254/latest/meta-data/")
 
 
 async def test_audit_urlscan_requires_consent(db_session: AsyncSession) -> None:

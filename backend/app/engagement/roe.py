@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from app.config import settings
 from app.engagement.scope import Scope, ScopeError
 
 DEFAULT_SECRET_ENV = "CYBERWATCH_ROE_SECRET"
@@ -75,7 +76,7 @@ class RulesOfEngagement(BaseModel):
         if (expires - issued).days > _MAX_LIFETIME_DAYS:
             raise ValueError(f"RoE lifetime cannot exceed {_MAX_LIFETIME_DAYS} days")
         try:
-            Scope(self.targets, self.exclude)
+            Scope(self.targets, self.exclude, allow_local=settings.allow_local_targets)
         except ScopeError as exc:
             raise ValueError(str(exc)) from exc
         return self
@@ -93,7 +94,7 @@ class RulesOfEngagement(BaseModel):
         return self.read_only and phase in self.phases
 
     def scope(self) -> Scope:
-        return Scope(self.targets, self.exclude)
+        return Scope(self.targets, self.exclude, allow_local=settings.allow_local_targets)
 
     def _payload(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude={"signature"})
